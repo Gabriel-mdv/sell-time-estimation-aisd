@@ -1,7 +1,7 @@
 # Multi-Crop Sell-Timing Advisor for Rwanda
 
 **Course:** 04-652 Artificial Intelligence System Design<br>
-**Assignment:** Assignment 2 - Phase 1: Preprocessing and Feature Engineering Strategy<br>
+**Current deliverable:** Assignment 3 -- Phase 2: Data Preprocessing and Feature Engineering<br>
 **Author:** Jean Gabriel Mpuhwezimana
 
 ## Project Overview
@@ -14,7 +14,7 @@ This project develops a decision-support system that combines short-term crop pr
 
 The prediction task is **regression**. The model will predict crop prices in **Rwandan francs per kilogram (RWF/kg)** at horizons of **1, 2 and 3 calendar days**.
 
-A shared XGBoost model is proposed, using crop identity, market, historical prices, calendar features and forecast horizon. Its performance will be compared with:
+A shared tree-regression model will use crop identity, region, market, historical prices, calendar features and forecast horizon. The completed Phase 2 notebook implements the leakage-safe preprocessing and diagnostic pipeline. Its XGBoost fit is used only for validation-set permutation importance; final forecasting model selection will compare:
 
 - **Persistence baseline:** the future price equals the latest observed price.
 - **Histogram gradient boosting:** an alternative tree-based regression model.
@@ -99,15 +99,17 @@ Preliminary tomato experiments have already examined part of the available evalu
 | `data/processed/` | Output location for processed datasets |
 | `phase1_strategy/Phase1_Strategy_Report.pdf` | Phase 1 audit and preprocessing strategy |
 | `phase1_strategy/Phase1_Strategy_Report.tex` | Editable LaTeX report source |
-| `phase1_strategy/audit_raw.py` | Reproducible dataset audit |
 | `phase1_strategy/audit/` | Audit summaries, missingness tables and conflicting records |
-| `phase2_implementation/notebooks/` | Location for the Phase 2 execution notebook |
-| `src/` | Reserved modules for preprocessing implementation |
-| `figures/` | Location for diagnostic figures |
+| `phase2_implementation/notebooks/` | Reproducible Phase 2 preprocessing and diagnostics notebook |
+| `phase2_implementation/Assignment3_Phase2.pdf` | Final IEEE two-column Phase 2 reflection report |
+| `phase2_implementation/Assignment 3 Data Preprocessing Phase 2-1.pdf` | Assignment brief retained for project reference |
+| `src/` | Reusable validation, as-of feature, temporal-split and pipeline modules |
+| `figures/` | Eight generated 300-DPI Phase 2 diagnostic figures |
+| `data/processed/` | Regenerated Phase 2 evidence tables, summary metrics and decision log |
 | `requirements.txt` | Python dependencies |
 | `.gitignore` | Exclusions for environments, caches and generated files |
 
-## Running the Phase 1 Audit
+## Environment Setup
 
 Use **Python 3.11 or 3.12**. Run the following commands from the repository root.
 
@@ -137,14 +139,13 @@ python -m venv .venv
 source .venv/bin/activate
 ```
 
-### 3. Install dependencies and run the audit
+### 3. Install dependencies
 
 ```bash
 python -m pip install -r requirements.txt
-python phase1_strategy/audit_raw.py
 ```
 
-Audit results are written to `phase1_strategy/audit/`. The script preserves the original CSV files and reports dataset dimensions, missingness, duplicate records, conflicts and available forecast pairs.
+The archived Phase 1 audit outputs are in `phase1_strategy/audit/`. They document dimensions, missingness, duplicate records, conflicting-price records and available exact-date forecast pairs.
 
 ## Compiling the Strategy Report
 
@@ -156,6 +157,33 @@ pdflatex -interaction=nonstopmode -halt-on-error Phase1_Strategy_Report.tex
 ```
 
 The LaTeX source requires no external figures or bibliography files.
+
+## Running the Phase 2 Notebook
+
+After installing the requirements, open `phase2_implementation/notebooks/phase2_data_analysis.ipynb` in VS Code and select the repository's `.venv` interpreter as its Jupyter kernel. Run all cells from top to bottom. The notebook locates the repository whether VS Code starts it from the root or from the notebook directory.
+
+It will:
+
+- validate and clean the raw exports without changing them;
+- create exact-date labels, calendar-aware historical features and leakage-safe temporal partitions;
+- fit crop-specific median imputation, missingness indicators and categorical encoding on the training partition only;
+- display and save eight 300-DPI figures in `figures/`; and
+- write reproducibility tables, final matrix dimensions and the Phase 2 decision-log evidence to `data/processed/`.
+
+The notebook's XGBoost model is a validation-only feature-importance diagnostic. Final model selection, price-forecast metrics and scenario-based sell-timing evaluation are the next project stage.
+
+### Verified Phase 2 output
+
+Running the notebook with the committed raw exports produces:
+
+- 7,076 raw rows and 6,266 clean observations after duplicate handling and quarantine of five conflicting rows;
+- 6,329 exact-date origin-target examples;
+- chronological cut-offs of 30 January 2026 (training) and 8 May 2026 (validation);
+- 4,734 training, 657 validation and 314 test examples across 81 eligible crop-market-horizon series;
+- a 59-column training design matrix; and
+- PCA cut-offs of 11 components for 90% variance and 13 for 95% variance.
+
+The generated tables are intentionally excluded from version control because the notebook regenerates them from the committed raw data. The eight diagnostic figures are committed as submission artifacts.
 
 ## Planned Crop Expansion
 
@@ -169,6 +197,13 @@ Crop inclusion will depend on reporting frequency, historical coverage, record c
 
 ## Current Project Stage
 
-Phase 1 establishes the dataset audit, preprocessing decisions, feature engineering plan and validation strategy.
+Phase 1 established the dataset audit, preprocessing decisions, feature engineering plan and validation strategy. Phase 2 is complete: the reusable pipeline, executed notebook, eight diagnostic figures, decision-log evidence and IEEE reflection report are included in this repository.
 
-Phase 2 will implement the preprocessing pipeline, produce diagnostic figures and evaluate forecasting performance. Revenue comparisons will use documented storage-loss scenarios because the price datasets do not contain measured spoilage outcomes.
+The next stage is forecasting evaluation: benchmark persistence, regularized linear and tree-based models by crop and horizon, then evaluate scenario-based sell-timing recommendations. Revenue comparisons will use documented storage-loss assumptions because the price exports do not contain measured spoilage outcomes.
+
+## Assignment 3 Submission Contents
+
+- `phase2_implementation/Assignment3_Phase2.pdf` -- IEEE two-column reflection report.
+- Public GitHub repository URL -- this repository, including source modules, executed notebook, raw data, figures and documentation.
+
+Before submission, rerun the notebook from top to bottom in the selected `.venv` kernel, confirm that all eight figures are present in `figures/`, and verify that the repository is publicly accessible.

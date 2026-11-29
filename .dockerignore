@@ -1,0 +1,10 @@
+.git
+.venv
+**/node_modules
+**/__pycache__
+mobile_app/mobile
+phase1_strategy
+phase2_implementation
+phase3_modeling
+figures
+data/processed

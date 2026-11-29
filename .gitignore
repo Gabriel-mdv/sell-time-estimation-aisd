@@ -13,3 +13,7 @@ data/processed/*
 *.joblib
 *.parquet
 *.zip
+
+# Build outputs
+artifacts/
+build/

@@ -1,0 +1,11 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# Dashboard -> New -> Blueprint -> pick this repository.
+services:
+  - type: web
+    name: multicrop-advisor-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./mobile_app/backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true

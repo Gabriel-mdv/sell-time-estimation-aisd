@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Sell-Timing Advisor",
+    "slug": "multicrop-sell-advisor",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "rw.multicrop.selladvisor"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E8F3EC",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "rw.multicrop.selladvisor"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "name": "Sell-Timing Advisor",
+      "themeColor": "#1F6B45"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "scheme": "sellwise",
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

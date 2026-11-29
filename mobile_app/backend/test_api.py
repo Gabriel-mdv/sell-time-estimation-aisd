@@ -1,0 +1,63 @@
+"""API tests. Run from the repository root:  python -m pytest mobile_app/backend -q"""
+
+from fastapi.testclient import TestClient
+
+from mobile_app.backend.main import app
+
+
+def test_end_to_end():
+    with TestClient(app) as client:
+        assert client.get("/api/health").json()["status"] == "ok"
+
+        meta = client.get("/api/meta").json()
+        crops = {c["name"]: c for c in meta["crops"]}
+        assert set(crops) == {"Carrot", "Tomato"}
+        market = crops["Tomato"]["markets"][0]
+
+        hist = client.get("/api/history", params={"crop": "Tomato", "market_id": market["id"]}).json()
+        assert hist["points"] and all(p["price"] > 0 for p in hist["points"])
+
+        body = {"crop": "Tomato", "market_id": market["id"], "quantity_kg": 200}
+        adv = client.post("/api/advice", json=body).json()
+        assert adv["price_today"] == market["latest_price"]
+        assert [o["horizon"] for o in adv["options"]] == [0, 1, 2, 3]
+        # Persistence + positive storage loss/cost can never justify waiting.
+        assert adv["recommendation"] == "SELL_NOW"
+        for o in adv["options"][1:]:
+            assert o["breakeven_price"] > adv["price_today"]
+            assert 0 <= o["chance_wait_pays_pct"] <= 100
+
+        # A user-entered price, free storage and the learned model must still produce a valid answer.
+        adv2 = client.post("/api/advice", json={**body, "price_today": 500, "daily_loss_rate": 0,
+                                                "daily_cost_per_kg": 0, "model": "learned"}).json()
+        assert adv2["price_source"] == "entered" and adv2["recommendation"] in {"SELL_NOW", "WAIT"}
+
+        assert client.post("/api/advice", json={**body, "market_id": "Nowhere"}).status_code == 404
+        assert client.post("/api/advice", json={**body, "quantity_kg": -5}).status_code == 422
+
+
+def test_headers_and_strict_schema():
+    with TestClient(app) as client:
+        r = client.get("/api/health", headers={"X-Request-ID": "abc123"})
+        assert r.headers["X-Request-ID"] == "abc123"
+        assert float(r.headers["X-Process-Time-Ms"]) >= 0
+        assert r.json()["model"]["random_state"] == 42
+        market = client.get("/api/meta").json()["crops"][0]["markets"][0]["id"]
+        bad = client.post("/api/advice", json={"crop": "Carrot", "market_id": market, "qty": 5})
+        assert bad.status_code == 422
+
+
+def test_artifact_roundtrip_is_deterministic(tmp_path):
+    from mobile_app.backend.advisor import Advisor
+
+    built = Advisor.build()
+    path = tmp_path / "advisor.joblib"
+    built.save(path)
+    loaded, source = Advisor.load_or_build(path)
+    assert source == "artifact"
+    args = ("Tomato", built.latest.loc["Tomato"].index[0], 120.0)
+    a, b = built.advise(*args, model="learned"), loaded.advise(*args, model="learned")
+    assert a["options"] == b["options"] and a["recommendation"] == b["recommendation"]
+
+    rebuilt = Advisor.build()  # same seed + same data -> identical forecasts
+    assert rebuilt.advise(*args, model="learned")["options"] == a["options"]

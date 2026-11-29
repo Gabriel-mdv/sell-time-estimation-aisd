@@ -1,7 +1,8 @@
 # Multi-Crop Sell-Timing Advisor for Rwanda
 
 **Course:** 04-652 Artificial Intelligence System Design<br>
-**Current deliverable:** Assignment 3 -- Phase 2: Data Preprocessing and Feature Engineering<br>
+**Current deliverable:** Technical & Cloud Audit -- modelling, evaluation and deployed advisor (API + mobile app)<br>
+**Live API:** `<ENDPOINT_URL>` · **Interactive docs:** `<ENDPOINT_URL>/docs` · [![CI](https://github.com/Gabriel-mdv/sell-time-estimation-aisd/actions/workflows/ci.yml/badge.svg)](https://github.com/Gabriel-mdv/sell-time-estimation-aisd/actions/workflows/ci.yml)<br>
 **Author:** Jean Gabriel Mpuhwezimana
 
 ## Project Overview
@@ -106,6 +107,8 @@ Preliminary tomato experiments have already examined part of the available evalu
 | `src/` | Reusable validation, as-of feature, temporal-split and pipeline modules |
 | `figures/` | Eight generated 300-DPI Phase 2 diagnostic figures |
 | `data/processed/` | Regenerated Phase 2 evidence tables, summary metrics and decision log |
+| `mobile_app/` | Mobile app (Expo/React Native) and FastAPI backend serving the advisor; see `mobile_app/README.md` |
+| `render.yaml` | Render blueprint for deploying the backend |
 | `requirements.txt` | Python dependencies |
 | `.gitignore` | Exclusions for environments, caches and generated files |
 
@@ -197,9 +200,10 @@ Crop inclusion will depend on reporting frequency, historical coverage, record c
 
 ## Current Project Stage
 
-Phase 1 established the dataset audit, preprocessing decisions, feature engineering plan and validation strategy. Phase 2 is complete: the reusable pipeline, executed notebook, eight diagnostic figures, decision-log evidence and IEEE reflection report are included in this repository.
-
-The next stage is forecasting evaluation: benchmark persistence, regularized linear and tree-based models by crop and horizon, then evaluate scenario-based sell-timing recommendations. Revenue comparisons will use documented storage-loss assumptions because the price exports do not contain measured spoilage outcomes.
+- **Phase 1:** complete. Dataset audit, preprocessing decisions, feature engineering plan and validation strategy.
+- **Phase 2:** complete. Reusable leakage-safe pipeline, executed notebook, eight diagnostic figures and an IEEE reflection report.
+- **Phase 3:** complete. Model tournament, ablation, rule-based selection, one-shot test evaluation and sell/wait economics (see below).
+- **Deployment:** complete. A containerised FastAPI service and an Expo mobile app serve the selected model (see [Deployed System](#deployed-system)).
 
 ## Assignment 3 Submission Contents
 
@@ -207,3 +211,43 @@ The next stage is forecasting evaluation: benchmark persistence, regularized lin
 - Public GitHub repository URL -- this repository, including source modules, executed notebook, raw data, figures and documentation.
 
 Before submission, rerun the notebook from top to bottom in the selected `.venv` kernel, confirm that all eight figures are present in `figures/`, and verify that the repository is publicly accessible.
+
+## Phase 3: Model Selection, Ablation and Sell-Timing
+
+- `phase3_modeling/notebooks/phase3_model_selection.ipynb` -- executed notebook (explanations included): baselines, 10-model tournament with 3-fold expanding-window CV, ablation study, rule-based selection, one-shot test evaluation and sell/wait economics.
+- `src/modeling.py` -- market-context features, candidate models, CV folds and sell-timing simulation.
+- `phase3_modeling/MultiCrop_Sell_Timing_Advisor_Slides.pptx` -- 9-slide non-technical presentation.
+- `figures/phase3/` and `data/processed/phase3_*` -- figures and evidence tables written by the notebook.
+
+**Outcome:** no learned model beat the persistence baseline ("future price = today's price") under the pre-set rule (test MAE 41.2 vs 41.7 RWF/kg for the best learned model, difference not significant). Blindly waiting loses about 23 RWF/kg under the assumed storage economics (assumptions, not measurements), so the advisor recommends selling now unless a forecast gain clearly exceeds storage cost.
+
+## Deployed System
+
+The advisor is served by a FastAPI backend and used through a cross-platform mobile app (Android, iOS, web). Full details are in [`mobile_app/README.md`](mobile_app/README.md).
+
+| Item | Where |
+| --- | --- |
+| API service | `mobile_app/backend/main.py` (endpoints), `advisor.py` (reuses `src/` and `data/raw/`) |
+| Model artifact | `python -m mobile_app.backend.build_artifact` fits once with `random_state=42` and saves `artifacts/advisor.joblib`. The Docker image does this at build time, so the server only loads the file (start-up in seconds) |
+| Container | `mobile_app/backend/Dockerfile`: Python 3.12-slim, pinned dependencies, non-root user, health check |
+| Hosting | Hugging Face Spaces (Docker SDK, free CPU basic). `python scripts/build_hf_space.py` assembles the Space bundle; `render.yaml` is an alternative |
+| Input validation | Pydantic schema with numeric bounds and `extra="forbid"`: invalid input returns 422, an unknown crop or market returns 404 |
+| Observability | One JSON log line per request (id, path, status, ms), plus `X-Request-ID` and `X-Process-Time-Ms` response headers; `/api/health` reports the model fingerprint, start-up time and uptime |
+| Latency and cost | `scripts/benchmark_endpoint.py` writes `reports/latency_<label>.md`, with p50/p95/p99 per endpoint, concurrency, cold start and monthly cost |
+| Secrets | None required. The service reads no credentials, CORS origins are configurable via `ALLOWED_ORIGINS`, and `.env` files are git-ignored |
+| CI | `.github/workflows/ci.yml` runs the backend tests, builds the image, smoke-tests and benchmarks the container, and typechecks the app |
+
+### Reproduce in four commands
+
+```bash
+python -m pip install -r mobile_app/backend/requirements-dev.txt
+python -m pytest mobile_app/backend -q                                   # tests, including determinism
+docker build -f mobile_app/backend/Dockerfile -t multicrop-api .         # fits the model at build time
+docker run --rm -p 8000:8000 multicrop-api                               # then open http://localhost:8000/docs
+```
+
+Benchmark any running endpoint:
+
+```bash
+python scripts/benchmark_endpoint.py http://127.0.0.1:8000 --label local
+```

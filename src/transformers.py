@@ -164,6 +164,36 @@ def build_asof_examples(
     reporting gap cannot be interpreted as a dense recent window.
     """
 
+    history = build_history_features(clean, staleness_days)
+
+    target_lookup = clean[SERIES_COLUMNS + ["observed_date", "price"]].rename(
+        columns={"observed_date": "target_date", "price": "target_price"}
+    )
+    examples: list[pd.DataFrame] = []
+    for horizon in horizons:
+        if horizon < 1:
+            raise ValueError("forecast horizons must be positive calendar days")
+        candidate = history.copy()
+        candidate["horizon"] = horizon
+        candidate["target_date"] = candidate["observed_date"] + pd.Timedelta(days=horizon)
+        candidate = candidate.merge(target_lookup, on=SERIES_COLUMNS + ["target_date"], how="left")
+        examples.append(candidate.dropna(subset=["target_price"]))
+
+    dataset = pd.concat(examples, ignore_index=True)
+    dataset = dataset.sort_values(["observed_date", "product", "market_id", "horizon"]).reset_index(drop=True)
+    if not dataset["target_date"].gt(dataset["observed_date"]).all():
+        raise AssertionError("every label must be after its forecast origin")
+    return dataset
+
+
+def build_history_features(clean: pd.DataFrame, staleness_days: int = 7) -> pd.DataFrame:
+    """Compute the as-of input features for every observation, without labels.
+
+    This is the label-free half of :func:`build_asof_examples`. It also covers the
+    most recent observation of each series, which has no future price yet and is
+    exactly the row a deployed advisor needs to forecast from.
+    """
+
     if staleness_days < 1:
         raise ValueError("staleness_days must be at least one calendar day")
 
@@ -186,25 +216,7 @@ def build_asof_examples(
     history["month_sin"] = np.sin(2 * np.pi * history["observed_date"].dt.month / 12)
     history["month_cos"] = np.cos(2 * np.pi * history["observed_date"].dt.month / 12)
     history["day_of_week"] = history["observed_date"].dt.dayofweek
-
-    target_lookup = clean[SERIES_COLUMNS + ["observed_date", "price"]].rename(
-        columns={"observed_date": "target_date", "price": "target_price"}
-    )
-    examples: list[pd.DataFrame] = []
-    for horizon in horizons:
-        if horizon < 1:
-            raise ValueError("forecast horizons must be positive calendar days")
-        candidate = history.copy()
-        candidate["horizon"] = horizon
-        candidate["target_date"] = candidate["observed_date"] + pd.Timedelta(days=horizon)
-        candidate = candidate.merge(target_lookup, on=SERIES_COLUMNS + ["target_date"], how="left")
-        examples.append(candidate.dropna(subset=["target_price"]))
-
-    dataset = pd.concat(examples, ignore_index=True)
-    dataset = dataset.sort_values(["observed_date", "product", "market_id", "horizon"]).reset_index(drop=True)
-    if not dataset["target_date"].gt(dataset["observed_date"]).all():
-        raise AssertionError("every label must be after its forecast origin")
-    return dataset
+    return history
 
 
 def chronological_split(dataset: pd.DataFrame, train_fraction: float = 0.70, validation_fraction: float = 0.15) -> TemporalSplit:

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: mobile_app/backend/requirements*.txt
+      - run: pip install -r mobile_app/backend/requirements-dev.txt
+      - run: python -m pytest mobile_app/backend -q
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: backend
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image (fits the model at build time)
+        run: docker build -f mobile_app/backend/Dockerfile -t multicrop-api .
+      - name: Smoke-test the container
+        run: |
+          docker run -d --name api -p 8000:8000 multicrop-api
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8000/api/health && break; sleep 1; done
+          python3 scripts/benchmark_endpoint.py http://127.0.0.1:8000 --label ci -n 20
+          docker logs api | tail -5
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile_app/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile_app/mobile/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit

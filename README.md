@@ -230,7 +230,7 @@ The advisor is served by a FastAPI backend and used through a cross-platform mob
 | API service | `mobile_app/backend/main.py` (endpoints), `advisor.py` (reuses `src/` and `data/raw/`) |
 | Model artifact | `python -m mobile_app.backend.build_artifact` fits once with `random_state=42` and saves `artifacts/advisor.joblib`. The Docker image does this at build time, so the server only loads the file (start-up in seconds) |
 | Container | `mobile_app/backend/Dockerfile`: Python 3.12-slim, pinned dependencies, non-root user, health check |
-| Hosting | Hugging Face Spaces (Docker SDK, free CPU basic). `python scripts/build_hf_space.py` assembles the Space bundle; `render.yaml` is an alternative |
+| Hosting | Render web service (Docker, free tier) from `render.yaml`, kept warm by `.github/workflows/keepalive.yml`. `scripts/build_hf_space.py` packages the same image for Hugging Face Spaces |
 | Input validation | Pydantic schema with numeric bounds and `extra="forbid"`: invalid input returns 422, an unknown crop or market returns 404 |
 | Observability | One JSON log line per request (id, path, status, ms), plus `X-Request-ID` and `X-Process-Time-Ms` response headers; `/api/health` reports the model fingerprint, start-up time and uptime |
 | Latency and cost | `scripts/benchmark_endpoint.py` writes `reports/latency_<label>.md`, with p50/p95/p99 per endpoint, concurrency, cold start and monthly cost |

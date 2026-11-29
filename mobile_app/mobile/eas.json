@@ -5,11 +5,11 @@
     "preview": {
       "distribution": "internal",
       "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_URL": "https://YOUR-HF-USERNAME-multicrop-advisor-api.hf.space" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://multicrop-advisor-api.onrender.com" }
     },
     "production": {
       "autoIncrement": true,
-      "env": { "EXPO_PUBLIC_API_URL": "https://YOUR-HF-USERNAME-multicrop-advisor-api.hf.space" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://multicrop-advisor-api.onrender.com" }
     }
   },
   "submit": { "production": {} }

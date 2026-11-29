@@ -49,28 +49,19 @@ On a physical phone, `localhost` refers to the phone itself. Set `EXPO_PUBLIC_AP
 
 ## Deploy
 
-### Step 1: Backend on Hugging Face Spaces (free, recommended)
+### Step 1: Backend on Render (free tier plus keep-alive)
 
-Free CPU Spaces (2 vCPU, 16 GB RAM) sleep only after about 48 hours without traffic, so a demo does not hit cold-start timeouts.
-
-1. Create a free account at huggingface.co, then go to **New Space**: name it `multicrop-advisor-api`, choose the **Docker** SDK and the **Blank** template, with **CPU basic** hardware.
-2. Build the Space bundle (Dockerfile and Space config at its root, plus only the files the API needs):
+1. Sign in at render.com with GitHub, then choose **New → Blueprint** and select `Gabriel-mdv/sell-time-estimation-aisd`. Render reads `render.yaml` at the repository root and builds `mobile_app/backend/Dockerfile`. The model is fitted during the build, which takes about 5 minutes the first time.
+2. Check `https://multicrop-advisor-api.onrender.com/api/health`. If Render gave the service a different URL, set it as the repository variable `API_URL` (GitHub → Settings → Secrets and variables → Actions → Variables).
+3. `.github/workflows/keepalive.yml` pings `/api/health` every 5 minutes, so the free instance never reaches Render's 15-minute idle sleep. For guaranteed uptime during grading, switch the service to **Starter** ($7/month) in Render's dashboard.
+4. Record latency and cost for the audit:
    ```bash
-   python scripts/build_hf_space.py
-   ```
-3. Push the bundle to the Space. Use an HF access token with *write* scope as the password when git asks:
-   ```bash
-   git clone https://huggingface.co/spaces/<HF_USERNAME>/multicrop-advisor-api hf-space
-   cp -r build/hf_space/. hf-space/
-   cd hf-space && git add -A && git commit -m "Deploy advisor API" && git push
-   ```
-4. The Space builds the image (about 3 minutes; the model is fitted during the build). Then check `https://<HF_USERNAME>-multicrop-advisor-api.hf.space/api/health`.
-5. Record latency and cost for the audit:
-   ```bash
-   python scripts/benchmark_endpoint.py https://<HF_USERNAME>-multicrop-advisor-api.hf.space --label cloud --plan "HF Spaces CPU basic (free)" --monthly-cost 0
+   python scripts/benchmark_endpoint.py https://multicrop-advisor-api.onrender.com --label cloud --plan "Render free (0.1 CPU, 512 MB) + keep-alive" --monthly-cost 0
    ```
 
-Alternatives that use the same Dockerfile: **Render** (`render.yaml` is included; the free tier sleeps after 15 minutes idle, Starter costs $7/month), **Railway**, **Google Cloud Run** and **Fly.io**.
+The container uses about 145 MB of RAM under load, so it fits within the free tier's 512 MB.
+
+Alternatives that use the same Dockerfile: **Hugging Face Spaces** (`python scripts/build_hf_space.py` builds the bundle; Docker Spaces now require HF PRO at $9/month), **Railway**, **Google Cloud Run** and **Fly.io**.
 
 ### Step 2: Point the app at the backend
 

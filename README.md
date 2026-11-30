@@ -204,6 +204,7 @@ Crop inclusion will depend on reporting frequency, historical coverage, record c
 - **Phase 2:** complete. Reusable leakage-safe pipeline, executed notebook, eight diagnostic figures and an IEEE reflection report.
 - **Phase 3:** complete. Model tournament, ablation, rule-based selection, one-shot test evaluation and sell/wait economics (see below).
 - **Phase 3b:** complete. Confidence intervals, calibrated prediction intervals, probability calibration and decision-threshold tests (see below).
+- **Phase 3c:** complete. Error slicing, temporal and cohort shift, stress tests and concrete deployment limits enforced as API warnings (see below).
 - **Deployment:** complete. A containerised FastAPI service and an Expo mobile app serve the selected model (see [Deployed System](#deployed-system)).
 
 ## Assignment 3 Submission Contents
@@ -234,9 +235,26 @@ Before submission, rerun the notebook from top to bottom in the selected `.venv`
 | --- | --- |
 | Are model differences real? | Seven of nine candidates are reliably worse than persistence (paired 95 % CI above 0); the two change-predicting boosting models are statistically tied, so the simpler model stays |
 | Headline accuracy with uncertainty | Test MAE 41.2 RWF/kg, 95 % CI 32.2 to 51.2 (date-block bootstrap, 50 forecast dates) |
-| Is the app's price range honest? | The old "± typical error" band covered 68 % of test prices. The new split-conformal **80 % range** covers **81 %** (relative radius ±11 to 20 % by crop and horizon); the API now serves it |
+| Is the app's price range honest? | The old "± typical error" band covered 68 % of test prices. The split-conformal **80 % range** covers **81 %** (relative radius ±11 to 20 % by crop and horizon). Phase 3c then widened it after recent price moves (see below) |
 | Is "chance waiting pays" calibrated? | Yes on average (15.9 % predicted vs 16.2 % observed on test), but with little skill beyond the base rate (Brier skill 2 %, PR-AUC 0.26 vs 0.16), so it is shown as a historical frequency |
 | Is the sell/wait threshold right? | No probability threshold or forecast margin beat "sell now" with a 95 % CI above 0 on validation, so the break-even rule (margin 0) is kept |
+
+## Phase 3c: Error Analysis and Robustness Audit
+
+- `phase3_modeling/notebooks/phase3c_error_analysis_robustness.ipynb` -- executed notebook: subgroup error slicing with 95 % CIs (40 subgroups over 9 dimensions), interval coverage by subgroup, failure-mode analysis of the worst misses, monthly error and market-panel shift, PSI and adversarial validation, unseen-market cohort, model ageing, input-noise / missing-history / staleness stress tests, 1,130 stress calls to the deployed advisor, and a table of concrete deployment limits.
+- `figures/phase3/p3c_*` and `data/processed/phase3c_*` -- figures and evidence tables written by the notebook.
+
+**Outcome:**
+
+| Question | Result |
+| --- | --- |
+| Is there a subgroup where the learned model helps? | No: it ties persistence in all 40 subgroups |
+| Where is the advisor worst? | Nyabugogo / Nyarugenge (MAE about 72 RWF/kg, 11 %), right after a price move (59 to 65), volatile weeks (68), March-May long rains (57) |
+| Failure modes | 59 % of forecasts are exact; the worst 10 % (sudden market-wide swings of about 40 %, clustered on a few dates) cause 46 % of all error |
+| Interval by subgroup | One radius under-covered after price moves (72 %). The deployed range is widened there and reaches 80 % (overall 85 %) |
+| Temporal / cohort shift | Reporting markets fell from about 36 to about 10 per month and inputs drifted (adversarial AUC 0.93, driven by panel size), but the size of price changes did not (PSI 0.03), so persistence error stayed stable |
+| Stress tests | No crashes or invalid outputs in 1,130 extreme calls; a 10 % error in the entered price doubles forecast error; missing history falls back cleanly; a price is about 12 % off after 7 days |
+| Concrete limits | Enforced as API warnings: `STALE_PRICE` (> 7 days), `PRICE_FAR_FROM_REPORT` (> 30 %), `OUTSIDE_HISTORY`, `THIN_HISTORY` (< 30 reports), `RECENT_MOVE`, `VOLATILE_MARKET`; shown in the app and listed on its About screen |
 
 ## Deployed System
 

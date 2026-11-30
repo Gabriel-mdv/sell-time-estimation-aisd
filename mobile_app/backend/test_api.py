@@ -68,3 +68,23 @@ def test_artifact_roundtrip_is_deterministic(tmp_path):
 
     rebuilt = Advisor.build()  # same seed + same data -> identical forecasts
     assert rebuilt.advise(*args, model="learned")["options"] == a["options"]
+
+
+def test_guardrail_warnings():
+    from datetime import date
+    from mobile_app.backend.advisor import Advisor
+
+    a = Advisor.build()
+    crop, market = "Tomato", a.latest.loc["Tomato"].index[0]
+    obs_date = a.latest.loc[(crop, market), "observed_date"].date()
+    observed = float(a.latest.loc[(crop, market), "price"])
+    codes = lambda r: {w["code"] for w in r["warnings"]}
+
+    fresh = a.advise(crop, market, 100, today=obs_date)
+    assert "STALE_PRICE" not in codes(fresh)
+    assert "STALE_PRICE" in codes(a.advise(crop, market, 100, today=date(2099, 1, 1)))
+    # Entering a price removes the staleness warning, but a far-off price is flagged.
+    jump = a.advise(crop, market, 100, price_today=observed * 1.5, today=date(2099, 1, 1))
+    assert "STALE_PRICE" not in codes(jump) and "PRICE_FAR_FROM_REPORT" in codes(jump)
+    assert "OUTSIDE_HISTORY" in codes(a.advise(crop, market, 100, price_today=99_000, today=obs_date))
+    assert all(set(w) == {"code", "message"} for w in jump["warnings"])

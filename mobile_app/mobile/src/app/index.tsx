@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { DecisionCard, OptionsTable, ProvenanceNote } from '@/components/AdviceResult';
+import { DecisionCard, OptionsTable, ProvenanceNote, WarningsCard } from '@/components/AdviceResult';
 import { PriceChart } from '@/components/PriceChart';
 import { Button, Card, Chip, Field, Notice, SectionTitle } from '@/components/ui';
 import { Advice, api, Meta, PricePoint } from '@/lib/api';
@@ -185,6 +185,7 @@ export default function AdvisorScreen() {
             {advice && (
               <>
                 <DecisionCard advice={advice} />
+                <WarningsCard advice={advice} />
                 <OptionsTable advice={advice} />
               </>
             )}

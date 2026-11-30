@@ -14,7 +14,7 @@ import platform
 import sys
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import joblib
@@ -39,7 +39,7 @@ from src.modeling import (  # noqa: E402
     make_matrix,
     net_revenue_if_wait,
 )
-from src.evaluation import relative_conformal_radii, relative_interval_report  # noqa: E402
+from src.evaluation import move_aware_radii, relative_interval_report  # noqa: E402
 from src.transformers import (  # noqa: E402
     apply_training_eligibility,
     build_asof_examples,
@@ -64,6 +64,19 @@ MIN_LOCAL_HISTORY = 30  # below this, the "chance waiting pays" uses all markets
 RAW_DIR = ROOT / "data" / "raw"
 RANDOM_STATE = 42
 INTERVAL_LEVEL = 0.80  # nominal coverage of the forecast range shown in the app
+ARTIFACT_SCHEMA = 3    # bump when the Advisor fields change, so old artifacts are rebuilt
+
+# Deployment guardrails (thresholds measured in phase3c_error_analysis_robustness.ipynb).
+STALE_DAYS = 7              # a price moves ~12 % on average within 7 days, double the 1-day change
+ENTERED_PRICE_JUMP = 0.30   # entered price this far from the last report: likely a typo or a new regime
+RECENT_MOVE = 0.005         # after a reported move, persistence error is 60-75 % higher than after no change
+MIN_MARKET_OBS = 30         # below this the market's own history is too thin
+VOLATILE_QUANTILE = 0.85    # top 15 % recent volatility: error about 1.5x the overall level
+
+
+def moved_flag(previous_relative_change: pd.Series) -> np.ndarray:
+    """'moved' if the price changed at the previous report (or that is unknown), else 'still'."""
+    return np.where(pd.to_numeric(previous_relative_change, errors="coerce").abs().fillna(1.0) > RECENT_MOVE, "moved", "still")
 
 
 class AdviceError(ValueError):
@@ -86,11 +99,12 @@ class Advisor:
     latest: pd.DataFrame
     learned: ResidualModel
     learned_columns: pd.Index
-    interval_radius: dict[tuple[str, int], float]  # conformal radius on |log(actual / forecast)|
+    interval_radius: dict[tuple[str, int, str], float]  # conformal radius on |log(actual / forecast)|
     info: dict = field(default_factory=dict)
     # Pre-computed at build time so a request does no DataFrame scans:
     ratios: dict[tuple, np.ndarray] = field(default_factory=dict)  # sorted target/price ratios
     meta_cache: dict | None = None
+    limits: dict = field(default_factory=dict)  # guardrail reference values, computed at build time
 
     # ------------------------------------------------------------- artifact
     def save(self, path: Path | str) -> None:
@@ -104,7 +118,8 @@ class Advisor:
             try:
                 obj = joblib.load(path)
                 same = (obj.info.get("data_fingerprint") == data_fingerprint(raw_dir)
-                        and obj.info.get("sklearn_version") == sklearn.__version__)
+                        and obj.info.get("sklearn_version") == sklearn.__version__
+                        and obj.info.get("artifact_schema") == ARTIFACT_SCHEMA)
                 if isinstance(obj, cls) and same:
                     return obj, "artifact"
             except Exception:  # corrupt or incompatible artifact -> rebuild below
@@ -133,18 +148,24 @@ class Advisor:
         # Evidence: calibrated on validation, scored on test. Deployed: the same procedure rolled
         # forward, calibrated on everything after the training period (validation + test).
         split, _ = apply_training_eligibility(chronological_split(examples), minimum_pairs=20)
-        val, test = split.validation.assign(pred=split.validation["price"]), split.test.assign(pred=split.test["price"])
-        evidence = relative_interval_report(test, "pred", relative_conformal_radii(val, "pred", INTERVAL_LEVEL)).iloc[-1]
-        radius = relative_conformal_radii(pd.concat([val, test]), "pred", INTERVAL_LEVEL)
-        for crop in examples["product"].unique():  # fallback for any crop/horizon without calibration data
-            crop_r = [v for (c, _), v in radius.items() if c == crop]
+        # Move-aware calibration: Phase 3c found one radius per crop/horizon under-covers right after a reported
+        # price move (72 %) and over-covers otherwise (89 %), so the radius is widened where a move happened.
+        val = split.validation.assign(pred=split.validation["price"], moved=lambda d: moved_flag(d["previous_relative_change"]))
+        test = split.test.assign(pred=split.test["price"], moved=lambda d: moved_flag(d["previous_relative_change"]))
+        groups = ("product", "horizon", "moved")
+        evidence = relative_interval_report(test, "pred", move_aware_radii(val, "pred", INTERVAL_LEVEL), groups).iloc[-1]
+        radius = move_aware_radii(pd.concat([val, test]), "pred", INTERVAL_LEVEL)
+        for crop in examples["product"].unique():  # fallback for any cell without calibration data
+            crop_r = [v for k, v in radius.items() if k[0] == crop]
             for h in HORIZONS:
-                radius.setdefault((crop, h), max(crop_r) if crop_r else float(np.log(1.25)))
+                for m in ("moved", "still"):
+                    radius.setdefault((crop, h, m), max(crop_r) if crop_r else float(np.log(1.25)))
         info = {
             "data_fingerprint": data_fingerprint(raw_dir),
             "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "build_seconds": round(time.perf_counter() - t0, 2),
             "random_state": RANDOM_STATE,
+            "artifact_schema": ARTIFACT_SCHEMA,
             "python_version": platform.python_version(),
             "sklearn_version": sklearn.__version__,
             "pandas_version": pd.__version__,
@@ -152,10 +173,10 @@ class Advisor:
             "n_test_examples": int(len(test)),
             "interval": {
                 "level": INTERVAL_LEVEL,
-                "method": "split conformal on |log(actual/forecast)| per crop and horizon",
+                "method": "split conformal on |log(actual/forecast)| per crop and horizon, widened after a recent price move",
                 "evidence_test_coverage": round(float(evidence["coverage"]), 4),
                 "calibration_rows": int(len(val) + len(test)),
-                "radius_pct": {f"{c}|{h}": round(100 * (np.exp(v) - 1), 2) for (c, h), v in sorted(radius.items())},
+                "radius_pct": {"|".join(map(str, k)): round(float(100 * (np.exp(v) - 1)), 2) for k, v in sorted(radius.items())},
             },
         }
         ratio = examples["target_price"] / examples["price"]
@@ -163,7 +184,13 @@ class Advisor:
         ratios |= {(p, int(h), m): np.sort(r.to_numpy())
                    for (p, h, m), r in ratio.groupby([examples["product"], examples["horizon"], examples["market_id"]])}
 
-        advisor = cls(clean, examples, latest, learned, X.columns, radius, info, ratios)
+        rel_vol = (history["trailing_7d_std"] / history["price"]).dropna()
+        limits = {
+            "price_range": {c: (float(g.min()), float(g.max())) for c, g in clean.groupby("product")["price"]},
+            "market_obs": {k: int(v) for k, v in clean.groupby(["product", "market_id"]).size().items()},
+            "volatile_rel_std": float(rel_vol.quantile(VOLATILE_QUANTILE)),
+        }
+        advisor = cls(clean, examples, latest, learned, X.columns, radius, info, ratios, limits=limits)
         advisor.meta_cache = advisor._compute_meta()
         return advisor
 
@@ -206,7 +233,7 @@ class Advisor:
 
     def advise(self, crop: str, market_id: str, quantity_kg: float = 100.0, price_today: float | None = None,
                daily_loss_rate: float | None = None, daily_cost_per_kg: float | None = None,
-               model: str = "selected", margin_per_kg: float = 0.0) -> dict:
+               model: str = "selected", margin_per_kg: float = 0.0, today: date | None = None) -> dict:
         self._check(crop, market_id)
         row = self.latest.loc[(crop, market_id)].copy()
         default = DEFAULT_ASSUMPTIONS.get(crop, StorageAssumption(0.01, 2.0))
@@ -229,7 +256,7 @@ class Advisor:
         for h, lp in zip(HORIZONS, learned_pred):
             forecast = price if model == "selected" else float(lp)
             net = float(net_revenue_if_wait(forecast, h, a))
-            q = self.interval_radius[(crop, h)]
+            q = self.interval_radius[(crop, h, str(moved_flag(pd.Series([row["previous_relative_change"]]))[0]))]
             breakeven = (price + a.daily_cost_per_kg * h) / max(1 - a.daily_loss_rate * h, 1e-9)
             chance, n = self._chance_reaches(crop, market_id, h, breakeven / price)
             options.append({
@@ -256,6 +283,7 @@ class Advisor:
                       f"(historically it happened in {nxt['chance_wait_pays_pct']:.0f}% of cases).")
 
         age = (pd.Timestamp(self.data_through) - row["observed_date"]).days
+        warnings = self._warnings(crop, market_id, row, observed, price, price_today is not None, today)
         return {
             "crop": crop, "market_id": market_id, "location": row["location"], "region": str(row["region"]).title(),
             "quantity_kg": quantity_kg, "price_today": price,
@@ -266,6 +294,7 @@ class Advisor:
             "headline": headline, "reason": reason, "options": options,
             "assumptions": {"daily_loss_rate": a.daily_loss_rate, "daily_cost_per_kg": a.daily_cost_per_kg},
             "model_used": SELECTED_MODEL if model == "selected" else LEARNED_MODEL,
+            "warnings": warnings,
         }
 
     # ---------------------------------------------------------------- helpers
@@ -274,6 +303,39 @@ class Advisor:
             raise AdviceError(f"Unknown crop '{crop}'")
         if (crop, market_id) not in self.latest.index:
             raise AdviceError(f"No price data for {crop} at market '{market_id}'")
+
+    def _warnings(self, crop: str, market_id: str, row: pd.Series, observed: float, price: float,
+                  entered: bool, today: date | None) -> list[dict]:
+        """Conditions under which Phase 3c measured the advice to be less reliable."""
+        out = []
+        days_old = ((today or date.today()) - row["observed_date"].date()).days
+        if not entered and days_old > STALE_DAYS:
+            out.append({"code": "STALE_PRICE", "message": (
+                f"The last reported price for this market is {days_old} days old. Prices move about 12% in a week on "
+                f"average, so enter today's price for reliable advice.")})
+        if entered and abs(price / observed - 1) > ENTERED_PRICE_JUMP:
+            out.append({"code": "PRICE_FAR_FROM_REPORT", "message": (
+                f"The price you entered is {100 * (price / observed - 1):+.0f}% away from the last report "
+                f"({observed:.0f} RWF/kg). Check it: a 10% error in this price roughly doubles the forecast error.")})
+        lo, hi = self.limits["price_range"][crop]
+        if not lo <= price <= hi:
+            out.append({"code": "OUTSIDE_HISTORY", "message": (
+                f"{price:.0f} RWF/kg is outside every {crop.lower()} price in the data ({lo:.0f} to {hi:.0f}). "
+                f"The forecast and range have not been tested at this level.")})
+        n_obs = self.limits["market_obs"].get((crop, market_id), 0)
+        if n_obs < MIN_MARKET_OBS:
+            out.append({"code": "THIN_HISTORY", "message": (
+                f"This market has only {n_obs} price reports, so the waiting statistics use all {crop.lower()} markets.")})
+        prev = row.get("previous_relative_change")
+        if pd.notna(prev) and abs(prev) > RECENT_MOVE:
+            out.append({"code": "RECENT_MOVE", "message": (
+                f"The price moved {100 * prev:+.0f}% at the previous report. After a move, prices are harder to predict "
+                f"(typical error is about 60-75% higher).")})
+        vol = row.get("trailing_7d_std")
+        if pd.notna(vol) and vol / observed > self.limits["volatile_rel_std"]:
+            out.append({"code": "VOLATILE_MARKET", "message": (
+                "Prices at this market have been unusually unstable this week; treat the range as a minimum.")})
+        return out
 
     def _chance_reaches(self, crop: str, market_id: str, horizon: int, ratio: float) -> tuple[float, int]:
         """Share of past cases where the price h days later was at least ``ratio`` times the origin price."""

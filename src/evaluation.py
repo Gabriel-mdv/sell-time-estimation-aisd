@@ -119,6 +119,17 @@ def relative_conformal_radii(calibration: pd.DataFrame, pred_col: str, coverage:
     return radii
 
 
+def move_aware_radii(calibration: pd.DataFrame, pred_col: str, coverage: float = 0.8, move_col: str = "moved") -> dict:
+    """Radius per (crop, horizon, moved): the larger of the crop-horizon radius and the per-group (Mondrian) radius.
+
+    Widening only where a group needs it fixes under-coverage after a price move without ever producing a
+    zero-width range for "no move" groups, where most outcomes are exactly unchanged.
+    """
+    base = relative_conformal_radii(calibration, pred_col, coverage)
+    grp = relative_conformal_radii(calibration, pred_col, coverage, ("product", "horizon", move_col))
+    return {(c, h, m): max(base[(c, h)], r) for (c, h, m), r in grp.items()}
+
+
 def relative_interval_report(frame: pd.DataFrame, pred_col: str, radii: dict, groups=("product", "horizon")) -> pd.DataFrame:
     """Coverage and mean width (RWF/kg) of the multiplicative interval, per group and overall."""
     q = np.array([radii[tuple(int(v) if isinstance(v, np.integer) else v for v in key)]
@@ -227,3 +238,45 @@ def sweep(frame: pd.DataFrame, score, thresholds, assumptions: dict, wait_if_abo
         rows.append({"threshold": t, "pct_wait": 100 * r["wait"].mean(), "gain_vs_sell_now": r["gain_vs_sell_now"].mean(),
                      "n_wait": int(r["wait"].sum())})
     return pd.DataFrame(rows)
+
+
+# --------------------------------------------------------------------------- #
+# Error slicing and shift diagnostics (Phase 3c)
+# --------------------------------------------------------------------------- #
+def slice_table(frame: pd.DataFrame, by, pred: str = "pred", alt: str | None = None,
+                n_boot: int = 1000, seed: int = 42, min_rows: int = 15) -> pd.DataFrame:
+    """Error per subgroup: MAE with a date-block CI, error as % of price, bias, and share of exact hits.
+
+    ``alt`` adds a paired MAE difference (alt - pred) per subgroup. Groups smaller than ``min_rows``
+    are reported but without intervals, because a bootstrap over a handful of dates is meaningless.
+    """
+    rows = []
+    for key, g in frame.groupby(by, observed=True):
+        err = g["target_price"] - g[pred]
+        row = {"group": key, "n": len(g), "dates": g["observed_date"].nunique(), "MAE": err.abs().mean(),
+               "MAE_%_price": 100 * (err.abs() / g["price"]).mean(), "bias": err.mean(),
+               "exact_%": 100 * (err.abs() < 0.5).mean(), "MAE_low": np.nan, "MAE_high": np.nan}
+        if len(g) >= min_rows and g["observed_date"].nunique() >= 5:
+            b = block_bootstrap_mae(g["target_price"], g[pred], g["observed_date"], n_boot, seed)
+            row["MAE_low"], row["MAE_high"] = b["low"], b["high"]
+            if alt is not None:
+                d = paired_bootstrap_diff(g["target_price"], g[alt], g[pred], g["observed_date"], n_boot, seed)
+                row |= {"alt_minus_pred": d["diff"], "diff_low": d["low"], "diff_high": d["high"]}
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def population_stability(expected, actual, bins: int = 10) -> float:
+    """Population stability index of ``actual`` against quantile bins of ``expected``.
+
+    Rule of thumb: < 0.1 stable, 0.1-0.25 moderate shift, > 0.25 large shift.
+    """
+    e, a = pd.Series(expected).dropna().to_numpy(float), pd.Series(actual).dropna().to_numpy(float)
+    edges = np.unique(np.quantile(e, np.linspace(0, 1, bins + 1)))
+    if len(edges) < 3:
+        return float("nan")
+    edges[0], edges[-1] = -np.inf, np.inf
+    pe = np.histogram(e, edges)[0] / len(e)
+    pa = np.histogram(a, edges)[0] / len(a)
+    pe, pa = np.clip(pe, 1e-4, None), np.clip(pa, 1e-4, None)
+    return float(np.sum((pa - pe) * np.log(pa / pe)))

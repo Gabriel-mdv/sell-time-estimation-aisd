@@ -63,6 +63,7 @@ export type Advice = {
   options: Option[];
   assumptions: { daily_loss_rate: number; daily_cost_per_kg: number };
   model_used: string;
+  warnings?: { code: string; message: string }[];
 };
 
 export type AdviceRequest = {

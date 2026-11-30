@@ -68,6 +68,21 @@ export function OptionsTable({ advice }: { advice: Advice }) {
   );
 }
 
+/** Conditions under which testing showed the advice to be less reliable (from the API's guardrails). */
+export function WarningsCard({ advice }: { advice: Advice }) {
+  if (!advice.warnings?.length) return null;
+  return (
+    <View style={styles.warnings} accessibilityRole="alert">
+      <Text style={styles.warningsTitle}>Check before you rely on this</Text>
+      {advice.warnings.map((w) => (
+        <Text key={w.code} style={styles.warningItem}>
+          • {w.message}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
 export function ProvenanceNote({ advice }: { advice: Advice }) {
   const stale = advice.observation_age_days > 7;
   return (
@@ -95,5 +110,8 @@ const styles = StyleSheet.create({
   rowSub: { fontSize: 12, color: colors.muted, marginTop: 2 },
   rowTotal: { fontSize: 15, fontWeight: '700', color: colors.ink },
   rowGain: { fontSize: 12, fontWeight: '600', marginTop: 2 },
+  warnings: { backgroundColor: colors.waitSoft, borderRadius: 12, padding: 14, marginBottom: 14, borderLeftWidth: 4, borderLeftColor: colors.wait },
+  warningsTitle: { fontSize: 14, fontWeight: '700', color: colors.ink, marginBottom: 4 },
+  warningItem: { fontSize: 13, color: colors.ink, lineHeight: 19, marginTop: 4 },
   provenance: { fontSize: 12, color: colors.muted, lineHeight: 18, marginBottom: 14 },
 });

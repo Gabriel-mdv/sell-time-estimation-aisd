@@ -219,6 +219,24 @@ def build_history_features(clean: pd.DataFrame, staleness_days: int = 7) -> pd.D
     return history
 
 
+def asof_feature_row(series: pd.DataFrame, origin_date, price: float, staleness_days: int = 7) -> pd.Series:
+    """Features for a new price observed on ``origin_date``, computed exactly as in training.
+
+    ``series`` holds the clean records of one crop-market series. Only records
+    strictly before ``origin_date`` are used, the new price becomes the origin
+    observation, and :func:`build_history_features` does the rest, so a price
+    entered at serving time gets the same lags, ages, masking and rolling
+    statistics a training row would have had (no training-serving skew).
+    """
+
+    origin_date = pd.Timestamp(origin_date)
+    history = series.loc[series["observed_date"] < origin_date]
+    template = (history if len(history) else series).iloc[-1:].copy()
+    template["observed_date"] = origin_date
+    template["price"] = float(price)
+    return build_history_features(pd.concat([history, template], ignore_index=True), staleness_days).iloc[-1]
+
+
 def chronological_split(dataset: pd.DataFrame, train_fraction: float = 0.70, validation_fraction: float = 0.15) -> TemporalSplit:
     """Split on distinct origin dates and purge labels that cross a boundary."""
 

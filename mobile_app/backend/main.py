@@ -49,7 +49,7 @@ async def lifespan(_: FastAPI):
     state.clear()
 
 
-app = FastAPI(title="Multi-Crop Sell-Timing Advisor API", version="1.4.0", lifespan=lifespan)
+app = FastAPI(title="Multi-Crop Sell-Timing Advisor API", version="1.5.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",")],

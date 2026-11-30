@@ -206,6 +206,7 @@ Crop inclusion will depend on reporting frequency, historical coverage, record c
 - **Phase 3b:** complete. Confidence intervals, calibrated prediction intervals, probability calibration and decision-threshold tests (see below).
 - **Phase 3c:** complete. Error slicing, temporal and cohort shift, stress tests and concrete deployment limits enforced as API warnings (see below).
 - **Phase 3d:** complete. Unit/cost framing, formal missingness tests (Little's MCAR, Cramér's V, IPW, MNAR sensitivity), multiple imputation, formal outlier tests, collinearity (|ρ|, VIF, PCA), mutual information and a shortcut screen (see below).
+- **Phase 3e:** complete. Executable leakage proofs: split isolation with row hashes, md5 hash-bucketed market hold-out, future-scramble and truncation tests with a positive control, training-only fitting, inner-CV edge cases, real-time data availability and training-serving parity (see below).
 - **Deployment:** complete. A containerised FastAPI service and an Expo mobile app serve the selected model (see [Deployed System](#deployed-system)).
 
 ## Assignment 3 Submission Contents
@@ -273,7 +274,26 @@ Before submission, rerun the notebook from top to bottom in the selected `.venv`
 | Does imputation matter? | No: crop median, MICE (m = 5, between-imputation sd 0.05) and complete-case are all within 0.1 RWF/kg of native handling. Complete-case would refuse 32 % of requests. The deployed forecast needs no imputation |
 | Outliers | Generalized ESD flags 1 record (carrot, 2,000 RWF/kg). The robust jump test flags 9 jumps: 2 isolated spikes (likely errors, in no model row) and 7 level shifts after long gaps. Training-fitted clipping never helps, and IQR clipping erases zero-inflated features |
 | Collinearity | 8 pairs with \|ρ\| ≥ 0.85, VIF up to 56, all from one price-level cluster (PC1, 31 %). Harmless to HistGB. For Ridge, VIF pruning costs 0.4 RWF/kg, while expressing levels relative to today's price removes every pair above 0.85 (max VIF 9.5) |
-| Shortcuts | Calendar and reporting-process features are time proxies (adversarial AUC up to 0.94, no mutual information with direction). They cost Ridge 1.8 RWF/kg out of time and add nothing to HistGB, so the **deployed learned model now uses 10 features instead of 18** (API 1.4.0, artifact schema 4). The price-level shortcut is neutralised by modelling the change; the price-rounding artefact is documented |
+| Shortcuts | Calendar and reporting-process features are time proxies (adversarial AUC up to 0.94, no mutual information with direction). They cost Ridge 1.8 RWF/kg out of time and add nothing to HistGB, so the **deployed learned model now uses 10 features instead of 18** (API 1.4.0; Phase 3e then removed the same-day market context, leaving 8). The price-level shortcut is neutralised by modelling the change; the price-rounding artefact is documented |
+
+## Phase 3e: Split Integrity and Leakage Audit
+
+- `phase3_modeling/notebooks/phase3e_split_integrity_leakage.ipynb` -- executed notebook: split timeline, purge counts and 9 isolation checks (including row-hash disjointness), md5 hash-bucketed unseen-market evaluation, future-scramble and truncation tests with a planted look-ahead bug as positive control, corruption test of every learned object (including the Phase 2 `Pipeline`/`ColumnTransformer`), inner-CV fold checks and edge cases, publication-latency audit, training-serving parity, and an audit of which data each modelling decision saw.
+- `src/leakage.py` -- the reusable proofs; `mobile_app/backend/test_leakage.py` runs eight of them in CI on every push.
+- `figures/phase3/p3e_*` and `data/processed/phase3e_*` -- figures and evidence tables written by the notebook.
+
+**Outcome:**
+
+| Question | Result |
+| --- | --- |
+| Is the split isolated? | Yes: chronological on origin dates with a 3-day purge (16 + 20 rows removed); 9/9 checks pass, including disjoint row hashes across partitions |
+| Group / hash-disjoint? | Markets are shared by design (forecasting known markets). In a supplementary md5 hash-bucketed hold-out, unseen markets score 46.7 vs 46.3 RWF/kg (not significant): no memorisation of market identity |
+| Any future information in the features? | No: 11,204 feature rows are identical after scrambling all later data, and 220 rows rebuilt from truncated data match exactly. A planted `center=True` rolling mean is caught, and would have faked a 6 % win over persistence |
+| Training-only fitting? | 8/8 learned objects (eligibility, Phase 2 Pipeline/ColumnTransformer with and without capping, fences, scaler, HistGB, conformal radii) are unchanged when every later price and label is scrambled |
+| Inner-CV boundaries | All folds are forward-only and purged. Edge case found: capping fences fitted on the whole training period hid that fold-fitted capping is 42 % worse; the decision not to cap stands |
+| Real-time availability | Prices reach the feed a median 1 day late (3.5 % same day). The same-day market context was removed from the learned model (no cost). **The headline 41 RWF/kg needs an entered price**: using the newest published report gives 77.6 (CI 64.7 to 92.7). The API now warns `PRICE_NOT_ENTERED` |
+| Training-serving parity | Entered prices are now turned into features with the training code (`asof_feature_row`): 300/300 match, versus 82/97 mismatches in the old path (API 1.5.0) |
+| Decisions that saw the test period | Re-checked on training CV and validation only (feature removal: −0.11, CI −0.44 to +0.15; move-aware interval: after-move coverage 78 % to 82 %); all hold |
 
 ## Deployed System
 

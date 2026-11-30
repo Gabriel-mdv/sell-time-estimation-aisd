@@ -38,6 +38,7 @@ from src.modeling import (  # noqa: E402
 from src.evaluation import move_aware_radii, relative_interval_report  # noqa: E402
 from src.transformers import (  # noqa: E402
     apply_training_eligibility,
+    asof_feature_row,
     build_asof_examples,
     build_history_features,
     chronological_split,
@@ -46,7 +47,8 @@ from src.transformers import (  # noqa: E402
 )
 
 HORIZONS = (1, 2, 3)
-# 10 features after the Phase 3d shortcut screen (calendar and reporting-process proxies removed).
+# 8 features: Phase 3d removed calendar / reporting-process proxies, Phase 3e removed same-day
+# cross-market context, which is not yet published on the forecast day.
 NUMERIC = LEARNED_FEATURES
 CATEGORICAL = ["product"]
 
@@ -61,10 +63,11 @@ MIN_LOCAL_HISTORY = 30  # below this, the "chance waiting pays" uses all markets
 RAW_DIR = ROOT / "data" / "raw"
 RANDOM_STATE = 42
 INTERVAL_LEVEL = 0.80  # nominal coverage of the forecast range shown in the app
-ARTIFACT_SCHEMA = 4    # bump when the Advisor fields change, so old artifacts are rebuilt
+ARTIFACT_SCHEMA = 5    # bump when the Advisor fields change, so old artifacts are rebuilt
 
 # Deployment guardrails (thresholds measured in phase3c_error_analysis_robustness.ipynb).
 STALE_DAYS = 7              # a price moves ~12 % on average within 7 days, double the 1-day change
+UNENTERED_MAE = (41, 78)    # Phase 3e test MAE: with today's price vs from the last published report
 ENTERED_PRICE_JUMP = 0.30   # entered price this far from the last report: likely a typo or a new regime
 RECENT_MOVE = 0.005         # after a reported move, persistence error is 60-75 % higher than after no change
 MIN_MARKET_OBS = 30         # below this the market's own history is too thin
@@ -233,18 +236,18 @@ class Advisor:
                daily_loss_rate: float | None = None, daily_cost_per_kg: float | None = None,
                model: str = "selected", margin_per_kg: float = 0.0, today: date | None = None) -> dict:
         self._check(crop, market_id)
-        row = self.latest.loc[(crop, market_id)].copy()
+        latest = self.latest.loc[(crop, market_id)]
         default = DEFAULT_ASSUMPTIONS.get(crop, StorageAssumption(0.01, 2.0))
         a = StorageAssumption(default.daily_loss_rate if daily_loss_rate is None else daily_loss_rate,
                               default.daily_cost_per_kg if daily_cost_per_kg is None else daily_cost_per_kg)
 
-        observed = float(row["price"])
+        observed = float(latest["price"])
         price = observed if price_today is None else float(price_today)
-        if price_today is not None:  # keep the derived features consistent with the entered price
-            row["price"] = price
-            if pd.notna(row["lag_1_price"]):
-                row["previous_relative_change"] = price / row["lag_1_price"] - 1
-            row["gap_to_crop"] = price / row["crop_day_mean"] - 1
+        if price_today is None:
+            row = latest.copy()
+        else:  # an entered price is a new observation today: rebuild its features exactly as in training
+            series = self.clean[(self.clean["product"] == crop) & (self.clean["market_id"] == market_id)]
+            row = asof_feature_row(series, today or date.today(), price)
 
         frame = pd.DataFrame([{**row.to_dict(), "product": crop, "horizon": h} for h in HORIZONS])
         learned_pred = self.learned.predict(make_matrix(frame, NUMERIC, CATEGORICAL, self.learned_columns))
@@ -280,13 +283,13 @@ class Advisor:
                       f"{nxt['breakeven_price']:.0f} RWF/kg. The forecast does not expect that "
                       f"(historically it happened in {nxt['chance_wait_pays_pct']:.0f}% of cases).")
 
-        age = (pd.Timestamp(self.data_through) - row["observed_date"]).days
-        warnings = self._warnings(crop, market_id, row, observed, price, price_today is not None, today)
+        age = (pd.Timestamp(self.data_through) - latest["observed_date"]).days
+        warnings = self._warnings(crop, market_id, latest, row, observed, price, price_today is not None, today)
         return {
-            "crop": crop, "market_id": market_id, "location": row["location"], "region": str(row["region"]).title(),
+            "crop": crop, "market_id": market_id, "location": latest["location"], "region": str(latest["region"]).title(),
             "quantity_kg": quantity_kg, "price_today": price,
             "price_source": "entered" if price_today is not None else "latest_observed",
-            "observed_price": observed, "observed_date": row["observed_date"].date().isoformat(),
+            "observed_price": observed, "observed_date": latest["observed_date"].date().isoformat(),
             "observation_age_days": int(age), "data_through": self.data_through,
             "recommendation": "WAIT" if wait else "SELL_NOW", "best_horizon": best["horizon"] if wait else 0,
             "headline": headline, "reason": reason, "options": options,
@@ -302,15 +305,20 @@ class Advisor:
         if (crop, market_id) not in self.latest.index:
             raise AdviceError(f"No price data for {crop} at market '{market_id}'")
 
-    def _warnings(self, crop: str, market_id: str, row: pd.Series, observed: float, price: float,
+    def _warnings(self, crop: str, market_id: str, latest: pd.Series, row: pd.Series, observed: float, price: float,
                   entered: bool, today: date | None) -> list[dict]:
-        """Conditions under which Phase 3c measured the advice to be less reliable."""
+        """Conditions under which Phases 3c and 3e measured the advice to be less reliable."""
         out = []
-        days_old = ((today or date.today()) - row["observed_date"].date()).days
+        days_old = ((today or date.today()) - latest["observed_date"].date()).days
         if not entered and days_old > STALE_DAYS:
             out.append({"code": "STALE_PRICE", "message": (
                 f"The last reported price for this market is {days_old} days old. Prices move about 12% in a week on "
                 f"average, so enter today's price for reliable advice.")})
+        elif not entered:
+            out.append({"code": "PRICE_NOT_ENTERED", "message": (
+                f"This uses the last published report ({max(days_old, 0)} day(s) old), not today's price. Reports reach "
+                f"the data feed 1-3 days late; forecasts made this way were about {UNENTERED_MAE[1]} RWF/kg off in testing, "
+                f"against {UNENTERED_MAE[0]} with today's price. Enter the price you are offered today.")})
         if entered and abs(price / observed - 1) > ENTERED_PRICE_JUMP:
             out.append({"code": "PRICE_FAR_FROM_REPORT", "message": (
                 f"The price you entered is {100 * (price / observed - 1):+.0f}% away from the last report "
@@ -330,7 +338,7 @@ class Advisor:
                 f"The price moved {100 * prev:+.0f}% at the previous report. After a move, prices are harder to predict "
                 f"(typical error is about 60-75% higher).")})
         vol = row.get("trailing_7d_std")
-        if pd.notna(vol) and vol / observed > self.limits["volatile_rel_std"]:
+        if pd.notna(vol) and vol / price > self.limits["volatile_rel_std"]:
             out.append({"code": "VOLATILE_MARKET", "message": (
                 "Prices at this market have been unusually unstable this week; treat the range as a minimum.")})
         return out

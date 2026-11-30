@@ -81,7 +81,8 @@ def test_guardrail_warnings():
     codes = lambda r: {w["code"] for w in r["warnings"]}
 
     fresh = a.advise(crop, market, 100, today=obs_date)
-    assert "STALE_PRICE" not in codes(fresh)
+    assert "STALE_PRICE" not in codes(fresh) and "PRICE_NOT_ENTERED" in codes(fresh)
+    assert "PRICE_NOT_ENTERED" not in codes(a.advise(crop, market, 100, price_today=observed, today=obs_date))
     assert "STALE_PRICE" in codes(a.advise(crop, market, 100, today=date(2099, 1, 1)))
     # Entering a price removes the staleness warning, but a far-off price is flagged.
     jump = a.advise(crop, market, 100, price_today=observed * 1.5, today=date(2099, 1, 1))

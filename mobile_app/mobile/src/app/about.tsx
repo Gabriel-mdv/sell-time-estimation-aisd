@@ -26,7 +26,7 @@ const SECTIONS: [string, string][] = [
   ],
   [
     'Limits',
-    'Forecasts cover 1–3 days only. A price older than 7 days is unreliable (prices move about 12% a week), so enter the price you are offered today when you can; a 10% mistake in that price doubles the forecast error. On this data the app finds no reliable reason to wait, so its main value is avoiding the losses of waiting blindly. Storage loss and cost are planning assumptions, not measurements: set your own in Settings. About 21 months of data with a gap in Aug–Oct 2025. Advice is decision support, not a guarantee.',
+    'Forecasts cover 1–3 days only. The accuracy above assumes you enter the price you are offered today. Market reports reach the app 1–3 days late, and forecasts made from the last report were about 78 RWF/kg off instead of 40. A price older than 7 days is unreliable (prices move about 12% a week), and a 10% mistake in the price you enter doubles the forecast error. On this data the app finds no reliable reason to wait, so its main value is avoiding the losses of waiting blindly. Storage loss and cost are planning assumptions, not measurements: set your own in Settings. About 21 months of data with a gap in Aug–Oct 2025. Advice is decision support, not a guarantee.',
   ],
 ];
 

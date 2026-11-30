@@ -33,8 +33,11 @@ CORE_FEATURES = ["price", "horizon"]
 # (adversarial AUC up to 0.94) that add nothing to the learned model out of sample.
 REPORTING_PROCESS_FEATURES = ["crop_day_n", "trailing_7d_count", "lag_1_age_days", "lag_2_age_days", "lag_3_age_days"]
 SHORTCUT_FEATURES = CALENDAR_FEATURES + REPORTING_PROCESS_FEATURES
+# Phase 3e availability audit: prices reach the data feed 1-3 days late, so the same-day
+# cross-market average is not known on the forecast day; removing it costs nothing.
+NOT_AVAILABLE_AT_ORIGIN = ["crop_day_mean", "gap_to_crop", "crop_day_n"]
 LEARNED_FEATURES = [f for f in CORE_FEATURES + LAG_FEATURES + ROLLING_FEATURES + MARKET_CONTEXT_FEATURES
-                    if f not in SHORTCUT_FEATURES]
+                    if f not in SHORTCUT_FEATURES + NOT_AVAILABLE_AT_ORIGIN]
 
 
 def add_market_context(dataset: pd.DataFrame, clean: pd.DataFrame) -> pd.DataFrame:

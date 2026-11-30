@@ -49,4 +49,4 @@ def test_vif_and_pruning_remove_the_redundant_column():
 
 def test_learned_model_excludes_shortcut_features():
     assert not set(advisor.NUMERIC) & set(SHORTCUT_FEATURES)
-    assert len(advisor.NUMERIC) == 10
+    assert len(advisor.NUMERIC) == 8

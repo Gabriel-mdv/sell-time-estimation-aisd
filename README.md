@@ -2,7 +2,7 @@
 
 **Course:** 04-652 Artificial Intelligence System Design<br>
 **Current deliverable:** Technical & Cloud Audit -- modelling, evaluation and deployed advisor (API + mobile app)<br>
-**Live API:** `<ENDPOINT_URL>` · **Interactive docs:** `<ENDPOINT_URL>/docs` · [![CI](https://github.com/Gabriel-mdv/sell-time-estimation-aisd/actions/workflows/ci.yml/badge.svg)](https://github.com/Gabriel-mdv/sell-time-estimation-aisd/actions/workflows/ci.yml)<br>
+**Live API:** [multicrop-advisor-api.onrender.com](https://multicrop-advisor-api.onrender.com/api/health) · **Interactive docs:** [multicrop-advisor-api.onrender.com/docs](https://multicrop-advisor-api.onrender.com/docs) · [![CI](https://github.com/Gabriel-mdv/sell-time-estimation-aisd/actions/workflows/ci.yml/badge.svg)](https://github.com/Gabriel-mdv/sell-time-estimation-aisd/actions/workflows/ci.yml)<br>
 **Author:** Jean Gabriel Mpuhwezimana
 
 ## Project Overview

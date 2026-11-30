@@ -1,0 +1,88 @@
+{
+  "label": "cloud",
+  "base_url": "https://multicrop-advisor-api.onrender.com",
+  "n": 30,
+  "concurrency": 5,
+  "plan": "Render free (0.1 CPU, 512 MB) + keep-alive",
+  "monthly_cost_usd": 0.0,
+  "measured_at": "2026-11-30T10:10:55+00:00",
+  "cold_start": {
+    "first_request_ms": 778.1,
+    "status": 200,
+    "server_startup_seconds": 0.39,
+    "model_source": "artifact"
+  },
+  "endpoints": [
+    {
+      "endpoint": "GET /api/health",
+      "requests": 30,
+      "errors": 0,
+      "error_rate_pct": 0.0,
+      "p50_ms": 599.1,
+      "p95_ms": 849.0,
+      "p99_ms": 999.2,
+      "max_ms": 1010.2,
+      "mean_ms": 628.3,
+      "server_p50_ms": 1.04,
+      "throughput_rps": 1.6
+    },
+    {
+      "endpoint": "GET /api/meta",
+      "requests": 30,
+      "errors": 0,
+      "error_rate_pct": 0.0,
+      "p50_ms": 606.8,
+      "p95_ms": 755.1,
+      "p99_ms": 912.3,
+      "max_ms": 963.4,
+      "mean_ms": 635.4,
+      "server_p50_ms": 2.33,
+      "throughput_rps": 1.6
+    },
+    {
+      "endpoint": "GET /api/history",
+      "requests": 30,
+      "errors": 0,
+      "error_rate_pct": 0.0,
+      "p50_ms": 609.4,
+      "p95_ms": 886.1,
+      "p99_ms": 1009.4,
+      "max_ms": 1013.3,
+      "mean_ms": 646.8,
+      "server_p50_ms": 4.45,
+      "throughput_rps": 1.5
+    },
+    {
+      "endpoint": "POST /api/advice",
+      "requests": 30,
+      "errors": 0,
+      "error_rate_pct": 0.0,
+      "p50_ms": 602.7,
+      "p95_ms": 806.8,
+      "p99_ms": 818.2,
+      "max_ms": 820.9,
+      "mean_ms": 634.6,
+      "server_p50_ms": 9.47,
+      "throughput_rps": 1.6
+    },
+    {
+      "endpoint": "POST /api/advice (concurrency 5)",
+      "requests": 30,
+      "errors": 0,
+      "error_rate_pct": 0.0,
+      "p50_ms": 595.4,
+      "p95_ms": 1213.3,
+      "p99_ms": 1322.2,
+      "max_ms": 1366.6,
+      "mean_ms": 765.1,
+      "server_p50_ms": 9.97,
+      "throughput_rps": 6.3
+    }
+  ],
+  "schema_checks": {
+    "negative_quantity_rejected_422": true,
+    "unknown_field_rejected_422": true,
+    "unknown_market_404": true
+  },
+  "total_seconds": 87.6
+}

@@ -29,6 +29,13 @@ CALENDAR_FEATURES = ["month_sin", "month_cos", "day_of_week"]
 MARKET_CONTEXT_FEATURES = ["crop_day_mean", "gap_to_crop", "crop_day_n"]
 CORE_FEATURES = ["price", "horizon"]
 
+# Phase 3d shortcut screen: calendar and reporting-process features are time proxies
+# (adversarial AUC up to 0.94) that add nothing to the learned model out of sample.
+REPORTING_PROCESS_FEATURES = ["crop_day_n", "trailing_7d_count", "lag_1_age_days", "lag_2_age_days", "lag_3_age_days"]
+SHORTCUT_FEATURES = CALENDAR_FEATURES + REPORTING_PROCESS_FEATURES
+LEARNED_FEATURES = [f for f in CORE_FEATURES + LAG_FEATURES + ROLLING_FEATURES + MARKET_CONTEXT_FEATURES
+                    if f not in SHORTCUT_FEATURES]
+
 
 def add_market_context(dataset: pd.DataFrame, clean: pd.DataFrame) -> pd.DataFrame:
     """Add same-day cross-market context (the crop's average price on the origin date).

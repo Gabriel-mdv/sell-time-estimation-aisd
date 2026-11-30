@@ -205,6 +205,7 @@ Crop inclusion will depend on reporting frequency, historical coverage, record c
 - **Phase 3:** complete. Model tournament, ablation, rule-based selection, one-shot test evaluation and sell/wait economics (see below).
 - **Phase 3b:** complete. Confidence intervals, calibrated prediction intervals, probability calibration and decision-threshold tests (see below).
 - **Phase 3c:** complete. Error slicing, temporal and cohort shift, stress tests and concrete deployment limits enforced as API warnings (see below).
+- **Phase 3d:** complete. Unit/cost framing, formal missingness tests (Little's MCAR, Cramér's V, IPW, MNAR sensitivity), multiple imputation, formal outlier tests, collinearity (|ρ|, VIF, PCA), mutual information and a shortcut screen (see below).
 - **Deployment:** complete. A containerised FastAPI service and an Expo mobile app serve the selected model (see [Deployed System](#deployed-system)).
 
 ## Assignment 3 Submission Contents
@@ -255,6 +256,24 @@ Before submission, rerun the notebook from top to bottom in the selected `.venv`
 | Temporal / cohort shift | Reporting markets fell from about 36 to about 10 per month and inputs drifted (adversarial AUC 0.93, driven by panel size), but the size of price changes did not (PSI 0.03), so persistence error stayed stable |
 | Stress tests | No crashes or invalid outputs in 1,130 extreme calls; a 10 % error in the entered price doubles forecast error; missing history falls back cleanly; a price is about 12 % off after 7 days |
 | Concrete limits | Enforced as API warnings: `STALE_PRICE` (> 7 days), `PRICE_FAR_FROM_REPORT` (> 30 %), `OUTSIDE_HISTORY`, `THIN_HISTORY` (< 30 reports), `RECENT_MOVE`, `VOLATILE_MARKET`; shown in the app and listed on its About screen |
+
+## Phase 3d: Data Hygiene, Missingness, Collinearity and Shortcut Screen
+
+- `phase3_modeling/notebooks/phase3d_data_hygiene_collinearity.ipynb` -- executed notebook: unit of analysis and error/decision cost in RWF, Little's MCAR test, Cramér's V for missingness, label-selection model with inverse-probability weighting, MNAR probes and tipping point, imputation comparison (native, crop median, MICE m = 5 with Rubin pooling, complete-case), generalized ESD and robust jump tests, training-fitted clipping sensitivity, |ρ| ≥ 0.85 pairs, VIF with pruning and a decorrelated re-parameterisation, PCA, mutual information with a permutation null, and a shortcut screen with a pre-set adoption rule.
+- `src/data_quality.py` -- Little's test, Cramér's V, generalized ESD, VIF and correlation helpers (unit-tested in `mobile_app/backend/test_data_quality.py`).
+- `figures/phase3/p3d_*` and `data/processed/phase3d_*` -- figures and evidence tables written by the notebook.
+
+**Outcome:**
+
+| Question | Result |
+| --- | --- |
+| Unit and cost | One forecast per crop, market, origin date and horizon; target = farmgate RWF/kg reported exactly on day t+h. All 7,076 records are kg / RWF / farmgate; 805 exact duplicates collapsed, 5 conflicting records quarantined. An error of about 40 RWF/kg costs about 4,000 RWF on 100 kg; a wrong 1-day tomato wait costs about 1,700 RWF |
+| Are feature gaps MCAR? | No (Little's χ² = 4,992, 26 df, p < 0.001). They are **MAR by design**: missing exactly when the previous report is more than 7 days old (Cramér's V with region 0.14 to 0.36, with crop/horizon 0) |
+| Are labels missing at random? | MAR given the market calendar: no market reports on Sundays (Cramér's V with target weekday 0.47). Re-weighting to all origins raises persistence MAE from **46.3 to 50.2** RWF/kg (CI 41.5 to 59.2), so both numbers are quoted. MNAR probes are negative for gaps up to 7 days, and the model ranking holds for any systematic shift of ±10 % |
+| Does imputation matter? | No: crop median, MICE (m = 5, between-imputation sd 0.05) and complete-case are all within 0.1 RWF/kg of native handling. Complete-case would refuse 32 % of requests. The deployed forecast needs no imputation |
+| Outliers | Generalized ESD flags 1 record (carrot, 2,000 RWF/kg). The robust jump test flags 9 jumps: 2 isolated spikes (likely errors, in no model row) and 7 level shifts after long gaps. Training-fitted clipping never helps, and IQR clipping erases zero-inflated features |
+| Collinearity | 8 pairs with \|ρ\| ≥ 0.85, VIF up to 56, all from one price-level cluster (PC1, 31 %). Harmless to HistGB. For Ridge, VIF pruning costs 0.4 RWF/kg, while expressing levels relative to today's price removes every pair above 0.85 (max VIF 9.5) |
+| Shortcuts | Calendar and reporting-process features are time proxies (adversarial AUC up to 0.94, no mutual information with direction). They cost Ridge 1.8 RWF/kg out of time and add nothing to HistGB, so the **deployed learned model now uses 10 features instead of 18** (API 1.4.0, artifact schema 4). The price-level shortcut is neutralised by modelling the change; the price-rounding artefact is documented |
 
 ## Deployed System
 

@@ -28,11 +28,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.modeling import (  # noqa: E402
-    CALENDAR_FEATURES,
-    CORE_FEATURES,
-    LAG_FEATURES,
-    MARKET_CONTEXT_FEATURES,
-    ROLLING_FEATURES,
+    LEARNED_FEATURES,
     ResidualModel,
     StorageAssumption,
     add_market_context,
@@ -50,7 +46,8 @@ from src.transformers import (  # noqa: E402
 )
 
 HORIZONS = (1, 2, 3)
-NUMERIC = CORE_FEATURES + LAG_FEATURES + ROLLING_FEATURES + CALENDAR_FEATURES + MARKET_CONTEXT_FEATURES
+# 10 features after the Phase 3d shortcut screen (calendar and reporting-process proxies removed).
+NUMERIC = LEARNED_FEATURES
 CATEGORICAL = ["product"]
 
 # Same planning assumptions as the Phase 3 notebook (assumptions, not measurements).
@@ -64,7 +61,7 @@ MIN_LOCAL_HISTORY = 30  # below this, the "chance waiting pays" uses all markets
 RAW_DIR = ROOT / "data" / "raw"
 RANDOM_STATE = 42
 INTERVAL_LEVEL = 0.80  # nominal coverage of the forecast range shown in the app
-ARTIFACT_SCHEMA = 3    # bump when the Advisor fields change, so old artifacts are rebuilt
+ARTIFACT_SCHEMA = 4    # bump when the Advisor fields change, so old artifacts are rebuilt
 
 # Deployment guardrails (thresholds measured in phase3c_error_analysis_robustness.ipynb).
 STALE_DAYS = 7              # a price moves ~12 % on average within 7 days, double the 1-day change
@@ -166,6 +163,7 @@ class Advisor:
             "build_seconds": round(time.perf_counter() - t0, 2),
             "random_state": RANDOM_STATE,
             "artifact_schema": ARTIFACT_SCHEMA,
+            "learned_features": list(NUMERIC),
             "python_version": platform.python_version(),
             "sklearn_version": sklearn.__version__,
             "pandas_version": pd.__version__,

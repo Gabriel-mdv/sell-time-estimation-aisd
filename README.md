@@ -320,6 +320,16 @@ docker build -f mobile_app/backend/Dockerfile -t multicrop-api .         # fits 
 docker run --rm -p 8000:8000 multicrop-api                               # then open http://localhost:8000/docs
 ```
 
+Re-run every analysis notebook headlessly (Phase 2 to 3e, in order; needs the root `requirements.txt`):
+
+```bash
+python -m pip install -r requirements.txt
+python scripts/run_notebooks.py                       # executes in place; regenerates figures/ and data/processed/
+python scripts/run_notebooks.py 3d 3e --out build/nb  # selected notebooks, executed copies written elsewhere
+```
+
+Every model is seeded with `random_state=42` and every table is rebuilt from `data/raw/`, so a rerun reproduces the committed numbers and figures (checked: re-executing Phase 3e gives a byte-identical summary and figures).
+
 Benchmark any running endpoint:
 
 ```bash

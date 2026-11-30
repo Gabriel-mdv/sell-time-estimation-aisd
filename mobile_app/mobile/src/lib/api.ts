@@ -33,6 +33,7 @@ export type Option = {
   forecast_price: number;
   forecast_low?: number;
   forecast_high?: number;
+  interval_level?: number;
   selected_forecast?: number;
   learned_forecast?: number;
   net_per_kg: number;

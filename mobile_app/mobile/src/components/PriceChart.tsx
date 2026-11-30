@@ -9,7 +9,7 @@ const H = 190;
 const PAD = { top: 14, right: 12, bottom: 22, left: 44 };
 const DAY = 86_400_000;
 
-/** Recent observed prices, then the 1–3 day forecasts with their typical-error band. */
+/** Recent observed prices, then the 1–3 day forecasts with their calibrated 80% range. */
 export function PriceChart({ points, options, priceToday }: { points: PricePoint[]; options?: Option[]; priceToday?: number }) {
   const [width, setWidth] = useState(0);
   const forecasts = (options ?? []).filter((o) => o.horizon > 0);
@@ -78,7 +78,7 @@ export function PriceChart({ points, options, priceToday }: { points: PricePoint
       {forecasts.length > 0 && (
         <View style={styles.legend}>
           <Legend color={colors.ink} label="Observed price" />
-          <Legend color={colors.brand} label="Forecast ± typical error" />
+          <Legend color={colors.brand} label="Forecast with 80% range" />
           {be1 !== undefined && <Legend color={colors.wait} label="Break-even (1 day)" dashed />}
         </View>
       )}

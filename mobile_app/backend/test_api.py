@@ -26,6 +26,13 @@ def test_end_to_end():
         for o in adv["options"][1:]:
             assert o["breakeven_price"] > adv["price_today"]
             assert 0 <= o["chance_wait_pays_pct"] <= 100
+            # Calibrated 80 % range: multiplicative around the forecast, wider for longer horizons is not required.
+            assert o["interval_level"] == 0.8
+            assert o["forecast_low"] < o["forecast_price"] < o["forecast_high"]
+            assert abs(o["forecast_low"] * o["forecast_high"] - o["forecast_price"] ** 2) < 1e-6 * o["forecast_price"] ** 2
+
+        interval = client.get("/api/health").json()["interval"]
+        assert interval["level"] == 0.8 and 0.7 <= interval["evidence_test_coverage"] <= 0.95
 
         # A user-entered price, free storage and the learned model must still produce a valid answer.
         adv2 = client.post("/api/advice", json={**body, "price_today": 500, "daily_loss_rate": 0,

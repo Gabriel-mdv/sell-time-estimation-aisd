@@ -203,6 +203,7 @@ Crop inclusion will depend on reporting frequency, historical coverage, record c
 - **Phase 1:** complete. Dataset audit, preprocessing decisions, feature engineering plan and validation strategy.
 - **Phase 2:** complete. Reusable leakage-safe pipeline, executed notebook, eight diagnostic figures and an IEEE reflection report.
 - **Phase 3:** complete. Model tournament, ablation, rule-based selection, one-shot test evaluation and sell/wait economics (see below).
+- **Phase 3b:** complete. Confidence intervals, calibrated prediction intervals, probability calibration and decision-threshold tests (see below).
 - **Deployment:** complete. A containerised FastAPI service and an Expo mobile app serve the selected model (see [Deployed System](#deployed-system)).
 
 ## Assignment 3 Submission Contents
@@ -220,6 +221,22 @@ Before submission, rerun the notebook from top to bottom in the selected `.venv`
 - `figures/phase3/` and `data/processed/phase3_*` -- figures and evidence tables written by the notebook.
 
 **Outcome:** no learned model beat the persistence baseline ("future price = today's price") under the pre-set rule (test MAE 41.2 vs 41.7 RWF/kg for the best learned model, difference not significant). Blindly waiting loses about 23 RWF/kg under the assumed storage economics (assumptions, not measurements), so the advisor recommends selling now unless a forecast gain clearly exceeds storage cost.
+
+## Phase 3b: Uncertainty, Calibration and Thresholds
+
+- `phase3_modeling/notebooks/phase3b_calibration_uncertainty.ipynb` -- executed notebook: fold and paired date-block bootstrap confidence intervals for every model, split-conformal prediction intervals (calibrated on validation, coverage checked on test), calibration of the app's "chance waiting pays" probability (reliability, Brier, PR-AUC vs base rate), and decision-threshold sweeps with a pre-set adoption rule.
+- `src/evaluation.py` -- bootstrap, conformal-interval, calibration and threshold helpers shared by the notebook and the API (unit-tested in `mobile_app/backend/test_evaluation.py`).
+- `figures/phase3/p3b_*` and `data/processed/phase3b_*` -- figures and evidence tables written by the notebook.
+
+**Outcome:**
+
+| Question | Result |
+| --- | --- |
+| Are model differences real? | Seven of nine candidates are reliably worse than persistence (paired 95 % CI above 0); the two change-predicting boosting models are statistically tied, so the simpler model stays |
+| Headline accuracy with uncertainty | Test MAE 41.2 RWF/kg, 95 % CI 32.2 to 51.2 (date-block bootstrap, 50 forecast dates) |
+| Is the app's price range honest? | The old "± typical error" band covered 68 % of test prices. The new split-conformal **80 % range** covers **81 %** (relative radius ±11 to 20 % by crop and horizon); the API now serves it |
+| Is "chance waiting pays" calibrated? | Yes on average (15.9 % predicted vs 16.2 % observed on test), but with little skill beyond the base rate (Brier skill 2 %, PR-AUC 0.26 vs 0.16), so it is shown as a historical frequency |
+| Is the sell/wait threshold right? | No probability threshold or forecast margin beat "sell now" with a 95 % CI above 0 on validation, so the break-even rule (margin 0) is kept |
 
 ## Deployed System
 

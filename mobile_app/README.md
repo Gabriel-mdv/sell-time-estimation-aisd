@@ -4,7 +4,7 @@ A mobile app for the Multi-Crop Sell-Timing Advisor. A farmer picks a crop and a
 
 - a recommendation and the total RWF for each option, after storage loss and cost;
 - the **break-even price** each wait option must reach, and how often prices actually rose that much in the past;
-- a 90-day price chart with the forecasts and their typical-error band.
+- a 90-day price chart with the forecasts and a calibrated 80 % range.
 
 ```
 ┌──────────────────────┐   HTTPS/JSON   ┌───────────────────────────────┐
@@ -14,7 +14,7 @@ A mobile app for the Multi-Crop Sell-Timing Advisor. A farmer picks a crop and a
 └──────────────────────┘                └───────────────────────────────┘
 ```
 
-The backend rebuilds the dataset with the same leakage-safe Phase 2 code. It uses the **Phase 3 selected model (persistence)** by default; the best learned model (HistGB, absolute loss, predicting the change) is available as a second opinion in Settings. The uncertainty band is the persistence MAE on the untouched Phase 3 test period for each crop and horizon. Storage assumptions match the notebook (tomato 2 %/day and 3 RWF/kg/day; carrot 0.5 %/day and 1 RWF/kg/day), and users can override them.
+The backend rebuilds the dataset with the same leakage-safe Phase 2 code. It uses the **Phase 3 selected model (persistence)** by default; the best learned model (HistGB, absolute loss, predicting the change) is available as a second opinion in Settings. The range around each forecast is a split-conformal 80 % prediction interval per crop and horizon. In the Phase 3b notebook, calibrated on the validation period, it contained the real price in 81 % of test cases; the API recalibrates it on all post-training data at each build and reports the evidence in `/api/health`. Storage assumptions match the notebook (tomato 2 %/day and 3 RWF/kg/day; carrot 0.5 %/day and 1 RWF/kg/day), and users can override them.
 
 ## Run it locally
 

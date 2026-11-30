@@ -49,7 +49,7 @@ async def lifespan(_: FastAPI):
     state.clear()
 
 
-app = FastAPI(title="Multi-Crop Sell-Timing Advisor API", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="Multi-Crop Sell-Timing Advisor API", version="1.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",")],
@@ -109,6 +109,7 @@ def health():
         "startup_seconds": state["startup_seconds"],
         "uptime_seconds": round(time.time() - state["started_at"], 1),
         "model": {k: a.info.get(k) for k in ("data_fingerprint", "built_at", "random_state", "sklearn_version")},
+        "interval": a.info.get("interval"),
     }
 
 

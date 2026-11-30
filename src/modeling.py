@@ -89,14 +89,14 @@ class ResidualModel(BaseEstimator, RegressorMixin):
     def fit(self, X, y):
         price = X["price"].to_numpy(dtype=float)
         y = np.asarray(y, dtype=float)
-        target = {"delta": y - price, "level": y, "logratio": np.log(y / price)}[self.mode]
+        target = {"delta": lambda: y - price, "level": lambda: y, "logratio": lambda: np.log(y / price)}[self.mode]()
         self.model_ = clone(self.estimator).fit(X.fillna(-1.0), target)
         return self
 
     def predict(self, X):
         price = X["price"].to_numpy(dtype=float)
         raw = self.model_.predict(X.fillna(-1.0))
-        return {"delta": price + raw, "level": raw, "logratio": price * np.exp(raw)}[self.mode]
+        return {"delta": lambda: price + raw, "level": lambda: raw, "logratio": lambda: price * np.exp(raw)}[self.mode]()
 
 
 def candidate_models(random_state: int = 42) -> dict[str, BaseEstimator]:

@@ -3,8 +3,8 @@
 On start-up it rebuilds the leakage-safe dataset from ``data/raw`` with the same
 functions the notebooks use, fits the best learned model from the Phase 3
 tournament (HistGB, absolute loss, predicting the *change*) as a second opinion,
-and measures the selected model's (persistence) test-period error per crop and
-horizon so the app can show an honest uncertainty band.
+and calibrates a split-conformal 80 % prediction interval per crop and horizon
+(Phase 3b notebook) so the app's price range has a tested coverage level.
 """
 
 from __future__ import annotations
@@ -37,9 +37,9 @@ from src.modeling import (  # noqa: E402
     StorageAssumption,
     add_market_context,
     make_matrix,
-    mae,
     net_revenue_if_wait,
 )
+from src.evaluation import relative_conformal_radii, relative_interval_report  # noqa: E402
 from src.transformers import (  # noqa: E402
     apply_training_eligibility,
     build_asof_examples,
@@ -63,6 +63,7 @@ LEARNED_MODEL = "HistGB absolute (change)"
 MIN_LOCAL_HISTORY = 30  # below this, the "chance waiting pays" uses all markets for the crop
 RAW_DIR = ROOT / "data" / "raw"
 RANDOM_STATE = 42
+INTERVAL_LEVEL = 0.80  # nominal coverage of the forecast range shown in the app
 
 
 class AdviceError(ValueError):
@@ -85,7 +86,7 @@ class Advisor:
     latest: pd.DataFrame
     learned: ResidualModel
     learned_columns: pd.Index
-    error_band: dict[tuple[str, int], float]
+    interval_radius: dict[tuple[str, int], float]  # conformal radius on |log(actual / forecast)|
     info: dict = field(default_factory=dict)
     # Pre-computed at build time so a request does no DataFrame scans:
     ratios: dict[tuple, np.ndarray] = field(default_factory=dict)  # sorted target/price ratios
@@ -128,14 +129,17 @@ class Advisor:
         X = make_matrix(examples, NUMERIC, CATEGORICAL)
         learned.fit(X, examples["target_price"])
 
-        # Persistence error on the untouched Phase 3 test period, per crop and horizon.
+        # Split-conformal 80 % interval for the persistence forecast (Phase 3b notebook).
+        # Evidence: calibrated on validation, scored on test. Deployed: the same procedure rolled
+        # forward, calibrated on everything after the training period (validation + test).
         split, _ = apply_training_eligibility(chronological_split(examples), minimum_pairs=20)
-        test = split.test
-        band = {(p, int(h)): mae(g["target_price"], g["price"]) for (p, h), g in test.groupby(["product", "horizon"])}
-        for crop in examples["product"].unique():  # fallback for any missing cell
+        val, test = split.validation.assign(pred=split.validation["price"]), split.test.assign(pred=split.test["price"])
+        evidence = relative_interval_report(test, "pred", relative_conformal_radii(val, "pred", INTERVAL_LEVEL)).iloc[-1]
+        radius = relative_conformal_radii(pd.concat([val, test]), "pred", INTERVAL_LEVEL)
+        for crop in examples["product"].unique():  # fallback for any crop/horizon without calibration data
+            crop_r = [v for (c, _), v in radius.items() if c == crop]
             for h in HORIZONS:
-                band.setdefault((crop, h), mae(examples.loc[examples["product"] == crop, "target_price"],
-                                               examples.loc[examples["product"] == crop, "price"]))
+                radius.setdefault((crop, h), max(crop_r) if crop_r else float(np.log(1.25)))
         info = {
             "data_fingerprint": data_fingerprint(raw_dir),
             "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -146,13 +150,20 @@ class Advisor:
             "pandas_version": pd.__version__,
             "n_examples": int(len(examples)),
             "n_test_examples": int(len(test)),
+            "interval": {
+                "level": INTERVAL_LEVEL,
+                "method": "split conformal on |log(actual/forecast)| per crop and horizon",
+                "evidence_test_coverage": round(float(evidence["coverage"]), 4),
+                "calibration_rows": int(len(val) + len(test)),
+                "radius_pct": {f"{c}|{h}": round(100 * (np.exp(v) - 1), 2) for (c, h), v in sorted(radius.items())},
+            },
         }
         ratio = examples["target_price"] / examples["price"]
         ratios = {(p, int(h)): np.sort(r.to_numpy()) for (p, h), r in ratio.groupby([examples["product"], examples["horizon"]])}
         ratios |= {(p, int(h), m): np.sort(r.to_numpy())
                    for (p, h, m), r in ratio.groupby([examples["product"], examples["horizon"], examples["market_id"]])}
 
-        advisor = cls(clean, examples, latest, learned, X.columns, band, info, ratios)
+        advisor = cls(clean, examples, latest, learned, X.columns, radius, info, ratios)
         advisor.meta_cache = advisor._compute_meta()
         return advisor
 
@@ -218,12 +229,13 @@ class Advisor:
         for h, lp in zip(HORIZONS, learned_pred):
             forecast = price if model == "selected" else float(lp)
             net = float(net_revenue_if_wait(forecast, h, a))
-            band = self.error_band[(crop, h)]
+            q = self.interval_radius[(crop, h)]
             breakeven = (price + a.daily_cost_per_kg * h) / max(1 - a.daily_loss_rate * h, 1e-9)
             chance, n = self._chance_reaches(crop, market_id, h, breakeven / price)
             options.append({
                 "horizon": h, "label": f"Wait {h} day{'s' if h > 1 else ''}",
-                "forecast_price": forecast, "forecast_low": max(forecast - band, 0.0), "forecast_high": forecast + band,
+                "forecast_price": forecast, "forecast_low": forecast * float(np.exp(-q)), "forecast_high": forecast * float(np.exp(q)),
+                "interval_level": INTERVAL_LEVEL,
                 "selected_forecast": price, "learned_forecast": float(lp),
                 "net_per_kg": net, "total_rwf": net * quantity_kg, "gain_vs_now_rwf": (net - price) * quantity_kg,
                 "breakeven_price": breakeven, "chance_wait_pays_pct": chance, "history_cases": n,

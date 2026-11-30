@@ -41,7 +41,7 @@ export function OptionsTable({ advice }: { advice: Advice }) {
               ) : (
                 <>
                   <Text style={styles.rowSub}>
-                    Forecast {perKg(o.forecast_price)} (likely {Math.round(o.forecast_low ?? 0)}–{Math.round(o.forecast_high ?? 0)})
+                    Forecast {perKg(o.forecast_price)} (80% range {Math.round(o.forecast_low ?? 0)}–{Math.round(o.forecast_high ?? 0)})
                   </Text>
                   <Text style={styles.rowSub}>
                     Pays only above {perKg(o.breakeven_price ?? 0)} · happened{' '}

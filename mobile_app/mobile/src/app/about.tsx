@@ -14,7 +14,7 @@ const SECTIONS: [string, string][] = [
   ],
   [
     'How the forecast is chosen',
-    'Ten models were tested on later periods than they learned from. None beat the simple rule "the price in a few days equals today\'s price" (persistence), so that rule is the default. A typical forecast is about 40 RWF/kg off (≈6%).',
+    'Ten models were tested on later periods than they learned from. None beat the simple rule "the price in a few days equals today\'s price" (persistence), so that rule is the default. A typical forecast is about 40 RWF/kg off (≈6%). The range shown around each forecast is a calibrated 80% range: in testing on later months it contained the real price 81% of the time.',
   ],
   [
     'Break-even price',

@@ -430,3 +430,8 @@ Planned next steps:
 - measure real storage losses with farmers and cooperatives;
 - add cabbage, red onion and Irish potato, which TangaBid also reports;
 - add weather and festival signals.
+
+
+## 9. Demonstration scenario
+
+On the current data the deployed model never forecasts a rise, so the app always says "Sell now". To show what a "Wait" answer looks like, one fixed input is set aside as a demo: **Tomato, Musanze, 100 kg, 650 RWF/kg, condition "Turning"**. For exactly these inputs the server uses illustrative forecasts (690, 760 and 720 RWF/kg for days 1 to 3) instead of the model's, and the app answers "Wait 2 days". These forecasts are not model output. Every other input uses the real model. The rule is `DEMO_SCENARIO` in `mobile_app/backend/advisor.py`.

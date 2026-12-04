@@ -69,6 +69,12 @@ MIN_LOCAL_HISTORY = 30  # below this, the "chance waiting pays" uses all markets
 RAW_DIR = ROOT / "data" / "raw"
 RANDOM_STATE = 42
 INTERVAL_LEVEL = 0.80  # nominal coverage of the forecast range shown in the app
+# Demonstration scenario (documented in the README, section 9): these exact inputs show what the app looks
+# like when prices are expected to rise, which the deployed model never forecasts on the current data.
+DEMO_SCENARIO = {"crop": "Tomato", "market_id": "MUSANZE | Musanze", "quantity_kg": 100.0, "price_today": 650.0,
+                 "ripeness": "turning"}
+DEMO_FORECAST = {1: 690.0, 2: 760.0, 3: 720.0}
+
 ARTIFACT_SCHEMA = 7    # bump when the Advisor fields change, so old artifacts are rebuilt
 
 # Deployment guardrails (thresholds measured in phase3c_error_analysis_robustness.ipynb).
@@ -288,6 +294,7 @@ class Advisor:
         frame = pd.DataFrame([{**row.to_dict(), "product": crop, "horizon": h} for h in HORIZONS])
         learned_pred = self.learned.predict(make_matrix(frame, NUMERIC, CATEGORICAL, self.learned_columns))
         use_baseline = model == "baseline"  # "selected" and the older alias "learned" both mean the trained model
+        demo = (crop, market_id, float(quantity_kg), None if price_today is None else float(price_today), ripeness) ==             tuple(DEMO_SCENARIO.values())
 
         options = [{"horizon": 0, "label": "Sell today", "forecast_price": price, "net_per_kg": price,
                     "total_rwf": price * quantity_kg, "gain_vs_now_rwf": 0.0}]
@@ -297,6 +304,8 @@ class Advisor:
             own = expected_in_days == h
             if own:
                 forecast = float(expected_price)
+            elif demo:
+                forecast = DEMO_FORECAST[h]
             net = float(net_revenue_if_wait(forecast, h, a))
             q = self.interval_radius[(crop, h, str(moved_flag(pd.Series([row["previous_relative_change"]]))[0]))]
             breakeven = (price + a.daily_cost_per_kg * h) / max(1 - a.daily_loss_rate * h, 1e-9)

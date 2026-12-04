@@ -153,3 +153,11 @@ def test_expected_price_replaces_forecast_for_that_day_only():
         assert client.post("/api/advice", json={**body, "expected_price": 660, "expected_in_days": 2}).json()["recommendation"] == "SELL_NOW"
         assert client.post("/api/advice", json={**body, "expected_price": 750}).status_code == 422
         assert client.post("/api/advice", json={**body, "expected_price": 750, "expected_in_days": 5}).status_code == 422
+
+
+def test_demo_scenario_shows_a_wait():
+    with TestClient(app) as client:
+        body = {"crop": "Tomato", "market_id": "MUSANZE | Musanze", "quantity_kg": 100, "price_today": 650}
+        r = client.post("/api/advice", json={**body, "ripeness": "turning"}).json()
+        assert r["headline"] == "Wait 2 days" and r["options"][2]["forecast_price"] > 650
+        assert client.post("/api/advice", json={**body, "ripeness": "red"}).json()["recommendation"] == "SELL_NOW"

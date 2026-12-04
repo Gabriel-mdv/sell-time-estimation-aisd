@@ -21,7 +21,7 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from threadpoolctl import threadpool_limits
 
 from .advisor import ROOT, AdviceError, Advisor
@@ -50,7 +50,7 @@ async def lifespan(_: FastAPI):
     state.clear()
 
 
-app = FastAPI(title="Multi-Crop Sell-Timing Advisor API", version="1.7.0", lifespan=lifespan)
+app = FastAPI(title="Multi-Crop Sell-Timing Advisor API", version="1.8.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",")],
@@ -94,6 +94,15 @@ class AdviceRequest(BaseModel):
                                  description="Condition stage key from /api/meta crops[].condition_stages (the photo that looks most like the crop)")
     storage_temp_c: float | None = Field(None, ge=-5, le=50, description="Storage temperature in °C, if known")
     storage_humidity_pct: float | None = Field(None, ge=0, le=100, description="Storage relative humidity in %, if known")
+    # Optional: a price the farmer expects on a given day (e.g. a trader's promise); replaces the forecast for that day.
+    expected_price: float | None = Field(None, gt=0, le=100_000, description="Price the farmer expects, RWF/kg")
+    expected_in_days: int | None = Field(None, ge=1, le=3, description="Day (1-3) on which the farmer expects that price")
+
+    @model_validator(mode="after")
+    def _expected_pair(self):
+        if (self.expected_price is None) != (self.expected_in_days is None):
+            raise ValueError("give both expected_price and expected_in_days, or neither")
+        return self
 
 
 def advisor() -> Advisor:

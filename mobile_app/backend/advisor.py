@@ -262,8 +262,13 @@ class Advisor:
                daily_loss_rate: float | None = None, daily_cost_per_kg: float | None = None,
                model: str = "selected", margin_per_kg: float = 0.0, today: date | None = None,
                ripeness: str | None = None, storage_temp_c: float | None = None,
-               storage_humidity_pct: float | None = None) -> dict:
+               storage_humidity_pct: float | None = None, expected_price: float | None = None,
+               expected_in_days: int | None = None) -> dict:
         self._check(crop, market_id)
+        if (expected_price is None) != (expected_in_days is None):
+            raise AdviceError("Give both the expected price and the number of days, or neither")
+        if expected_in_days is not None and expected_in_days not in HORIZONS:
+            raise AdviceError(f"Expected-price days must be one of {list(HORIZONS)}")
         latest = self.latest.loc[(crop, market_id)]
         default = DEFAULT_ASSUMPTIONS.get(crop, StorageAssumption(0.01, 2.0))
         base_loss = default.daily_loss_rate if daily_loss_rate is None else daily_loss_rate
@@ -288,6 +293,10 @@ class Advisor:
                     "total_rwf": price * quantity_kg, "gain_vs_now_rwf": 0.0}]
         for h, lp in zip(HORIZONS, learned_pred):
             forecast = price if use_baseline else float(lp)
+            # The farmer's own expected price (e.g. a trader's promise) replaces the forecast for that day only.
+            own = expected_in_days == h
+            if own:
+                forecast = float(expected_price)
             net = float(net_revenue_if_wait(forecast, h, a))
             q = self.interval_radius[(crop, h, str(moved_flag(pd.Series([row["previous_relative_change"]]))[0]))]
             breakeven = (price + a.daily_cost_per_kg * h) / max(1 - a.daily_loss_rate * h, 1e-9)
@@ -295,6 +304,7 @@ class Advisor:
             options.append({
                 "horizon": h, "label": f"Wait {h} day{'s' if h > 1 else ''}",
                 "forecast_price": forecast, "forecast_low": forecast * float(np.exp(-q)), "forecast_high": forecast * float(np.exp(q)),
+                "forecast_source": "farmer" if own else "model",
                 "interval_level": INTERVAL_LEVEL,
                 "selected_forecast": float(lp), "baseline_forecast": price, "learned_forecast": float(lp),
                 "net_per_kg": net, "total_rwf": net * quantity_kg, "gain_vs_now_rwf": (net - price) * quantity_kg,
@@ -305,7 +315,8 @@ class Advisor:
         wait = best["net_per_kg"] > price + margin_per_kg
         if wait:
             headline = f"Wait {best['horizon']} day{'s' if best['horizon'] > 1 else ''}"
-            reason = (f"The forecast of {best['forecast_price']:.0f} RWF/kg in {best['horizon']} day(s) is above the "
+            what = "The price you expect" if best["forecast_source"] == "farmer" else "The forecast"
+            reason = (f"{what} of {best['forecast_price']:.0f} RWF/kg in {best['horizon']} day(s) is above the "
                       f"break-even price of {best['breakeven_price']:.0f} RWF/kg, so waiting is expected to earn "
                       f"about {best['gain_vs_now_rwf']:,.0f} RWF more for {quantity_kg:,.0f} kg.")
         else:
@@ -329,6 +340,7 @@ class Advisor:
             "observation_age_days": int(age), "data_through": self.data_through,
             "recommendation": "WAIT" if wait else "SELL_NOW", "best_horizon": best["horizon"] if wait else 0,
             "headline": headline, "reason": reason, "options": options,
+            "expected_price_used": expected_price is not None,
             "assumptions": {"daily_loss_rate": a.daily_loss_rate, "daily_cost_per_kg": a.daily_cost_per_kg,
                             "base_daily_loss_rate": base_loss,
                             "loss_rate_source": "entered" if daily_loss_rate is not None else "default",

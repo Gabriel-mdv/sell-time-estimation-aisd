@@ -41,9 +41,15 @@ export function OptionsTable({ advice }: { advice: Advice }) {
                 <Text style={styles.rowSub}>at {perKg(o.forecast_price)}</Text>
               ) : (
                 <>
-                  <Text style={styles.rowSub}>
-                    Forecast {perKg(o.forecast_price)} (80% range {Math.round(o.forecast_low ?? 0)}–{Math.round(o.forecast_high ?? 0)})
-                  </Text>
+                  {o.forecast_source === 'farmer' ? (
+                    <Text style={styles.rowSub}>
+                      Your expected price {perKg(o.forecast_price)} (model forecast {perKg(o.selected_forecast ?? o.baseline_forecast ?? 0)})
+                    </Text>
+                  ) : (
+                    <Text style={styles.rowSub}>
+                      Forecast {perKg(o.forecast_price)} (80% range {Math.round(o.forecast_low ?? 0)}–{Math.round(o.forecast_high ?? 0)})
+                    </Text>
+                  )}
                   <Text style={styles.rowSub}>
                     Pays only above {perKg(o.breakeven_price ?? 0)} · happened{' '}
                     {o.chance_wait_pays_pct !== undefined && Number.isFinite(o.chance_wait_pays_pct)

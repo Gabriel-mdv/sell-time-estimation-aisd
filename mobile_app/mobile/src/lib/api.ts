@@ -42,6 +42,7 @@ export type Option = {
   forecast_high?: number;
   interval_level?: number;
   selected_forecast?: number;
+  forecast_source?: 'model' | 'farmer';
   baseline_forecast?: number;
   learned_forecast?: number;
   net_per_kg: number;
@@ -78,6 +79,7 @@ export type Advice = {
   };
   model_used: string;
   warnings?: { code: string; message: string }[];
+  expected_price_used?: boolean;
 };
 
 export type AdviceRequest = {
@@ -91,6 +93,8 @@ export type AdviceRequest = {
   ripeness?: string;
   storage_temp_c?: number;
   storage_humidity_pct?: number;
+  expected_price?: number;
+  expected_in_days?: number;
 };
 
 // Free hosting tiers sleep when idle; the first request can take ~1 minute.

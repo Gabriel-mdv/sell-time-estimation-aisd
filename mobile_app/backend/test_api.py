@@ -131,3 +131,25 @@ def test_crop_condition_scales_loss_rate():
         assert "CHILLING_RISK" in {w["code"] for w in cold["warnings"]}
         assert client.post("/api/advice", json={**body, "ripeness": "limp"}).status_code == 422  # a carrot stage
         assert client.post("/api/advice", json={**body, "storage_humidity_pct": 120}).status_code == 422
+
+
+def test_expected_price_replaces_forecast_for_that_day_only():
+    with TestClient(app) as client:
+        meta = client.get("/api/meta").json()
+        tomato = next(c for c in meta["crops"] if c["name"] == "Tomato")
+        mid = next(m["id"] for m in tomato["markets"] if m["location"] == "Musanze") if any(
+            m["location"] == "Musanze" for m in tomato["markets"]) else tomato["markets"][0]["id"]
+        body = {"crop": "Tomato", "market_id": mid, "quantity_kg": 100, "price_today": 650}
+        plain = client.post("/api/advice", json=body).json()
+        assert plain["expected_price_used"] is False
+        r = client.post("/api/advice", json={**body, "expected_price": 750, "expected_in_days": 2}).json()
+        assert r["recommendation"] == "WAIT" and r["best_horizon"] == 2 and r["headline"] == "Wait 2 days"
+        assert r["reason"].startswith("The price you expect")
+        day2 = r["options"][2]
+        assert day2["forecast_source"] == "farmer" and day2["forecast_price"] == 750
+        assert day2["selected_forecast"] == plain["options"][2]["selected_forecast"]  # the model's forecast is kept
+        assert r["options"][1]["forecast_source"] == "model"
+        # A low expectation still says sell now; half a pair is rejected.
+        assert client.post("/api/advice", json={**body, "expected_price": 660, "expected_in_days": 2}).json()["recommendation"] == "SELL_NOW"
+        assert client.post("/api/advice", json={**body, "expected_price": 750}).status_code == 422
+        assert client.post("/api/advice", json={**body, "expected_price": 750, "expected_in_days": 5}).status_code == 422

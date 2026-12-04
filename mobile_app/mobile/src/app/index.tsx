@@ -28,6 +28,8 @@ export default function AdvisorScreen() {
   const [ripeness, setRipeness] = useState<string | undefined>();
   const [storageTemp, setStorageTemp] = useState('');
   const [storageHumidity, setStorageHumidity] = useState('');
+  const [expectedPrice, setExpectedPrice] = useState('');
+  const [expectedDays, setExpectedDays] = useState(2);
 
   const [history, setHistory] = useState<PricePoint[]>([]);
   const [advice, setAdvice] = useState<Advice | null>(null);
@@ -92,7 +94,9 @@ export default function AdvisorScreen() {
   const tempInvalid = storageTemp.trim() !== '' && (temp === undefined || temp < -5 || temp > 50);
   const humidityInvalid = storageHumidity.trim() !== '' && (humidity === undefined || humidity < 0 || humidity > 100);
   const stages = cropInfo?.condition_stages ?? [];
-  const formInvalid = qtyInvalid || priceInvalid || tempInvalid || humidityInvalid;
+  const expected = parseNum(expectedPrice);
+  const expectedInvalid = expectedPrice.trim() !== '' && (expected === undefined || expected <= 0);
+  const formInvalid = qtyInvalid || priceInvalid || tempInvalid || humidityInvalid || expectedInvalid;
 
   async function getAdvice() {
     if (!crop || !market || formInvalid) return;
@@ -110,6 +114,7 @@ export default function AdvisorScreen() {
         model: settings.model,
         // Only sent to servers that offer condition stages (API 1.7+); older servers reject unknown fields.
         ...(stages.length > 0 ? { ripeness, storage_temp_c: temp, storage_humidity_pct: humidity } : {}),
+        ...(expected !== undefined ? { expected_price: expected, expected_in_days: expectedDays } : {}),
       });
       setAdvice(a);
       update({ lastCrop: crop, lastMarket: market.id, lastQuantity: quantity });
@@ -206,6 +211,27 @@ export default function AdvisorScreen() {
                 />
               </Card>
             )}
+
+            <Card>
+              <SectionTitle hint="Optional: e.g. a price a trader has promised you">5. Price you expect</SectionTitle>
+              <Field
+                label="Expected price"
+                suffix="RWF/kg"
+                keyboardType="numeric"
+                placeholder="optional"
+                value={expectedPrice}
+                onChangeText={setExpectedPrice}
+              />
+              <View style={[styles.wrap, { marginTop: 10 }]}>
+                {[1, 2, 3].map((d) => (
+                  <Chip key={d} label={`in ${d} day${d > 1 ? 's' : ''}`} active={expectedDays === d} onPress={() => setExpectedDays(d)} />
+                ))}
+              </View>
+              {expectedInvalid && <Text style={styles.error}>Enter a valid price, or leave it empty.</Text>}
+              <Text style={styles.muted}>
+                Leave empty to use the model's forecast. If you enter a price, the app uses it for that day instead and shows both.
+              </Text>
+            </Card>
 
             <View style={{ marginBottom: 14 }}>
               <Button

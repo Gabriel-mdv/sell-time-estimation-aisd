@@ -27,6 +27,7 @@ export function OptionsTable({ advice }: { advice: Advice }) {
         Net value after {(advice.assumptions.daily_loss_rate * 100).toFixed(1)}% loss and{' '}
         {advice.assumptions.daily_cost_per_kg} RWF/kg storage cost per day.
       </Text>
+      <LossBreakdown advice={advice} />
       {advice.options.map((o) => {
         const isBest = o.horizon === advice.best_horizon;
         return (
@@ -68,6 +69,30 @@ export function OptionsTable({ advice }: { advice: Advice }) {
   );
 }
 
+const FACTOR_NAME = { condition: 'Crop looks', temperature: 'Storage at', humidity: 'Humidity' } as const;
+
+/** How the crop condition changed the daily loss (only shown when the farmer described it). */
+function LossBreakdown({ advice }: { advice: Advice }) {
+  const a = advice.assumptions;
+  const factors = a.loss_rate_factors ?? [];
+  if (!factors.length || a.base_daily_loss_rate === undefined) return null;
+  const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+  return (
+    <View style={styles.breakdown}>
+      <Text style={styles.breakdownLine}>
+        {a.loss_rate_source === 'entered' ? 'Your loss rate' : 'Typical loss'}: {pct(a.base_daily_loss_rate)} per day
+      </Text>
+      {factors.map((f) => (
+        <Text key={f.factor} style={styles.breakdownLine}>
+          {FACTOR_NAME[f.factor]} “{f.value}”: ×{f.multiplier.toFixed(2)}
+        </Text>
+      ))}
+      <Text style={[styles.breakdownLine, { fontWeight: '700' }]}>Used for your crop: {pct(a.daily_loss_rate)} per day</Text>
+      <Text style={styles.breakdownNote}>Rules of thumb, not measurements.</Text>
+    </View>
+  );
+}
+
 /** Conditions under which testing showed the advice to be less reliable (from the API's guardrails). */
 export function WarningsCard({ advice }: { advice: Advice }) {
   if (!advice.warnings?.length) return null;
@@ -104,6 +129,9 @@ const styles = StyleSheet.create({
   decisionReason: { color: '#ffffffe6', fontSize: 14, lineHeight: 20, marginTop: 10 },
   cardTitle: { fontSize: 15, fontWeight: '700', color: colors.ink },
   cardHint: { fontSize: 12, color: colors.muted, marginTop: 2, marginBottom: 8 },
+  breakdown: { backgroundColor: colors.bg, borderRadius: 10, padding: 10, marginBottom: 10 },
+  breakdownLine: { fontSize: 12, color: colors.ink, lineHeight: 18 },
+  breakdownNote: { fontSize: 11, color: colors.muted, marginTop: 2 },
   row: { flexDirection: 'row', paddingVertical: 11, borderTopWidth: 1, borderColor: colors.line, gap: 10 },
   rowBest: { backgroundColor: colors.brandSoft, marginHorizontal: -16, paddingHorizontal: 16 },
   rowLabel: { fontSize: 15, fontWeight: '700', color: colors.ink },

@@ -8,7 +8,7 @@ export type StorageOverride = { lossPct?: number; costPerKg?: number };
 
 export type Settings = {
   apiUrl: string;
-  model: 'selected' | 'learned';
+  model: 'selected' | 'baseline' | 'learned'; // 'learned' = older name for 'selected'
   storage: Record<string, StorageOverride>;
   lastCrop?: string;
   lastMarket?: string;

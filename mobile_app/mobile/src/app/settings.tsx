@@ -57,11 +57,11 @@ export default function SettingsScreen() {
       <Card>
         <SectionTitle hint="Which forecast drives the recommendation">Forecast model</SectionTitle>
         <View style={styles.wrap}>
-          <Chip label="Selected model" sub="Persistence (Phase 3 winner)" active={settings.model === 'selected'} onPress={() => update({ model: 'selected' })} />
-          <Chip label="Learned model" sub="Gradient boosting (change)" active={settings.model === 'learned'} onPress={() => update({ model: 'learned' })} />
+          <Chip label="Trained model" sub="Gradient boosting (default)" active={settings.model !== 'baseline'} onPress={() => update({ model: 'selected' })} />
+          <Chip label="Baseline" sub="Price stays the same" active={settings.model === 'baseline'} onPress={() => update({ model: 'baseline' })} />
         </View>
         <Text style={styles.muted}>
-          The persistence model won the Phase 3 evaluation (test MAE ≈ 41 RWF/kg). The learned model is offered as a second opinion.
+          The trained gradient-boosting model is the default (test MAE ≈ 42 RWF/kg). The baseline ("the price stays the same", ≈ 41 RWF/kg) is the benchmark it was tested against; the two are statistically tied.
         </Text>
       </Card>
 

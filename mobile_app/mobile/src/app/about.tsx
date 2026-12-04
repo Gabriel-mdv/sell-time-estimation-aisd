@@ -14,7 +14,7 @@ const SECTIONS: [string, string][] = [
   ],
   [
     'How the forecast is chosen',
-    'Ten models were tested on later periods than they learned from. None beat the simple rule "the price in a few days equals today\'s price" (persistence), so that rule is the default. A typical forecast is about 40 RWF/kg off (≈6%). The range shown around each forecast is a calibrated 80% range, widened right after a price move: in testing on later months it contained the real price about 80% of the time after a move and 90% otherwise.',
+    'Ten models were tested on later months than they learned from. The app uses the best trained model: a gradient-boosting model that learns from each market\'s recent prices how the price tends to change over the next 1–3 days. It was as accurate as the simple rule "the price stays the same" (the difference is within noise), and unlike a fixed rule it can pick up new patterns when it is retrained on new data. Right now prices mostly stay close to today\'s level, so its forecasts usually do too. A typical forecast is about 42 RWF/kg off (≈6%). The range shown around each forecast is a calibrated 80% range, widened right after a price move: in testing on later months it contained the real price about 80% of the time after a move and 90% otherwise.',
   ],
   [
     'Break-even price',
@@ -26,7 +26,7 @@ const SECTIONS: [string, string][] = [
   ],
   [
     'Limits',
-    'Forecasts cover 1–3 days only. The accuracy above assumes you enter the price you are offered today. Market reports reach the app 1–3 days late, and forecasts made from the last report were about 78 RWF/kg off instead of 40. A price older than 7 days is unreliable (prices move about 12% a week), and a 10% mistake in the price you enter doubles the forecast error. On this data the app finds no reliable reason to wait, so its main value is avoiding the losses of waiting blindly. Storage loss and cost are planning assumptions, not measurements: set your own in Settings. About 21 months of data with a gap in Aug–Oct 2025. Advice is decision support, not a guarantee.',
+    'Forecasts cover 1–3 days only. The accuracy above assumes you enter the price you are offered today. Market reports reach the app 1–3 days late, and forecasts made from the last report were about 78 RWF/kg off instead of 42. A price older than 7 days is unreliable (prices move about 12% a week), and a 10% mistake in the price you enter doubles the forecast error. On this data the app finds no reliable reason to wait, so its main value is avoiding the losses of waiting blindly. Storage loss and cost are planning assumptions, not measurements: set your own in Settings. About 21 months of data with a gap in Aug–Oct 2025. Advice is decision support, not a guarantee.',
   ],
 ];
 

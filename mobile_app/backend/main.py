@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from threadpoolctl import threadpool_limits
 
 from .advisor import ROOT, AdviceError, Advisor
+from .condition import ConditionError
 
 # Each request predicts only 3 rows; OpenMP thread start-up per tree costs more than it saves and
 # oversubscribes the CPU under concurrent requests (measured: 35 ms -> 7 ms per prediction).
@@ -49,7 +50,7 @@ async def lifespan(_: FastAPI):
     state.clear()
 
 
-app = FastAPI(title="Multi-Crop Sell-Timing Advisor API", version="1.5.0", lifespan=lifespan)
+app = FastAPI(title="Multi-Crop Sell-Timing Advisor API", version="1.7.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",")],
@@ -86,7 +87,13 @@ class AdviceRequest(BaseModel):
     price_today: float | None = Field(None, gt=0, le=100_000, description="Price offered today; defaults to the latest observed price")
     daily_loss_rate: float | None = Field(None, ge=0, le=0.25, description="Share of the lot lost per day of storage")
     daily_cost_per_kg: float | None = Field(None, ge=0, le=1_000, description="Storage cost in RWF per kg per day")
-    model: Literal["selected", "learned"] = "selected"
+    model: Literal["selected", "baseline", "learned"] = Field(
+        "selected", description="selected = trained HistGB model (default); baseline = persistence benchmark; learned = alias of selected")
+    # Optional crop condition; each scales the daily loss rate (planning assumptions, see condition.py).
+    ripeness: str | None = Field(None, max_length=20, examples=["red"],
+                                 description="Condition stage key from /api/meta crops[].condition_stages (the photo that looks most like the crop)")
+    storage_temp_c: float | None = Field(None, ge=-5, le=50, description="Storage temperature in °C, if known")
+    storage_humidity_pct: float | None = Field(None, ge=0, le=100, description="Storage relative humidity in %, if known")
 
 
 def advisor() -> Advisor:
@@ -130,5 +137,7 @@ def history(crop: str, market_id: str, days: int = Query(90, ge=7, le=730)):
 def advice(req: AdviceRequest):
     try:
         return advisor().advise(**req.model_dump())
+    except ConditionError as exc:  # a valid crop/market but a condition stage that crop does not have
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except AdviceError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

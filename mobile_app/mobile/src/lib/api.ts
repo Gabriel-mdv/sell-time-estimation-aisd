@@ -9,18 +9,25 @@ export type Market = {
   observations: number;
 };
 
+/** One reference picture in the crop-condition picker (servers before API 1.7 send none). */
+export type ConditionStage = { key: string; label: string; hint: string; multiplier: number };
+
 export type Crop = {
   name: string;
   markets: Market[];
   default_daily_loss_rate: number;
   default_daily_cost_per_kg: number;
+  condition_stages?: ConditionStage[];
 };
+
+export type LossFactor = { factor: 'condition' | 'temperature' | 'humidity'; value: string; multiplier: number };
 
 export type Meta = {
   data_through: string;
   crops: Crop[];
   horizons: number[];
   selected_model: string;
+  baseline_model?: string;
   learned_model: string;
   source: string;
 };
@@ -35,6 +42,7 @@ export type Option = {
   forecast_high?: number;
   interval_level?: number;
   selected_forecast?: number;
+  baseline_forecast?: number;
   learned_forecast?: number;
   net_per_kg: number;
   total_rwf: number;
@@ -61,7 +69,13 @@ export type Advice = {
   headline: string;
   reason: string;
   options: Option[];
-  assumptions: { daily_loss_rate: number; daily_cost_per_kg: number };
+  assumptions: {
+    daily_loss_rate: number;
+    daily_cost_per_kg: number;
+    base_daily_loss_rate?: number;
+    loss_rate_source?: 'entered' | 'default';
+    loss_rate_factors?: LossFactor[];
+  };
   model_used: string;
   warnings?: { code: string; message: string }[];
 };
@@ -73,7 +87,10 @@ export type AdviceRequest = {
   price_today?: number;
   daily_loss_rate?: number;
   daily_cost_per_kg?: number;
-  model: 'selected' | 'learned';
+  model: 'selected' | 'baseline' | 'learned';
+  ripeness?: string;
+  storage_temp_c?: number;
+  storage_humidity_pct?: number;
 };
 
 // Free hosting tiers sleep when idle; the first request can take ~1 minute.

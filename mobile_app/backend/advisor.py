@@ -1,10 +1,13 @@
 """Sell-timing advisor service built on the project's Phase 2/3 code.
 
 On start-up it rebuilds the leakage-safe dataset from ``data/raw`` with the same
-functions the notebooks use, fits the best learned model from the Phase 3
-tournament (HistGB, absolute loss, predicting the *change*) as a second opinion,
-and calibrates a split-conformal 80 % prediction interval per crop and horizon
-(Phase 3b notebook) so the app's price range has a tested coverage level.
+functions the notebooks use and fits the **selected model**: the best trained model
+of the Phase 3 tournament (HistGB, absolute loss, predicting the *change* from
+today's price). Persistence ("the price in h days = today's price") is kept as the
+benchmark and can still be requested with ``model="baseline"``. A split-conformal
+80 % prediction interval is calibrated on the selected model's *out-of-sample*
+errors per crop and horizon (Phase 3b notebook), so the app's price range has a
+tested coverage level.
 """
 
 from __future__ import annotations
@@ -36,6 +39,8 @@ from src.modeling import (  # noqa: E402
     net_revenue_if_wait,
 )
 from src.evaluation import move_aware_radii, relative_interval_report  # noqa: E402
+
+from .condition import CHILLING_TEMP_C, adjusted_loss_rate, stages_for  # noqa: E402
 from src.transformers import (  # noqa: E402
     apply_training_eligibility,
     asof_feature_row,
@@ -57,21 +62,36 @@ DEFAULT_ASSUMPTIONS = {
     "Tomato": StorageAssumption(daily_loss_rate=0.020, daily_cost_per_kg=3.0),
     "Carrot": StorageAssumption(daily_loss_rate=0.005, daily_cost_per_kg=1.0),
 }
-SELECTED_MODEL = "Persistence (baseline)"
-LEARNED_MODEL = "HistGB absolute (change)"
+SELECTED_MODEL = "HistGB absolute (change)"  # trained model; the default forecast
+BASELINE_MODEL = "Persistence (baseline)"     # benchmark the selected model is tested against
+LEARNED_MODEL = SELECTED_MODEL                # kept for clients built before API 1.6
 MIN_LOCAL_HISTORY = 30  # below this, the "chance waiting pays" uses all markets for the crop
 RAW_DIR = ROOT / "data" / "raw"
 RANDOM_STATE = 42
 INTERVAL_LEVEL = 0.80  # nominal coverage of the forecast range shown in the app
-ARTIFACT_SCHEMA = 5    # bump when the Advisor fields change, so old artifacts are rebuilt
+ARTIFACT_SCHEMA = 7    # bump when the Advisor fields change, so old artifacts are rebuilt
 
 # Deployment guardrails (thresholds measured in phase3c_error_analysis_robustness.ipynb).
 STALE_DAYS = 7              # a price moves ~12 % on average within 7 days, double the 1-day change
-UNENTERED_MAE = (41, 78)    # Phase 3e test MAE: with today's price vs from the last published report
+UNENTERED_MAE = (42, 78)    # Phase 3e test MAE of the selected model: with today's price vs from the last published report
 ENTERED_PRICE_JUMP = 0.30   # entered price this far from the last report: likely a typo or a new regime
-RECENT_MOVE = 0.005         # after a reported move, persistence error is 60-75 % higher than after no change
+RECENT_MOVE = 0.005         # after a reported move, forecast error is 60-75 % higher than after no change
 MIN_MARKET_OBS = 30         # below this the market's own history is too thin
 VOLATILE_QUANTILE = 0.85    # top 15 % recent volatility: error about 1.5x the overall level
+
+
+def new_selected_model() -> ResidualModel:
+    """The selected model: HistGB with absolute loss predicting the change from today's price (Phase 3 tournament)."""
+    return ResidualModel(HistGradientBoostingRegressor(
+        loss="absolute_error", learning_rate=0.03, max_iter=150, max_depth=3,
+        min_samples_leaf=40, random_state=RANDOM_STATE), "delta")
+
+
+def _fit_predict(fit_rows: pd.DataFrame, predict_rows: pd.DataFrame) -> np.ndarray:
+    """Fit a fresh selected model on ``fit_rows`` and predict ``predict_rows`` (out-of-sample forecasts)."""
+    X = make_matrix(fit_rows, NUMERIC, CATEGORICAL)
+    return new_selected_model().fit(X, fit_rows["target_price"]).predict(
+        make_matrix(predict_rows, NUMERIC, CATEGORICAL, X.columns))
 
 
 def moved_flag(previous_relative_change: pd.Series) -> np.ndarray:
@@ -138,20 +158,24 @@ class Advisor:
                   .groupby(["product", "market_id"], as_index=False).tail(1)
                   .set_index(["product", "market_id"]))
 
-        learned = ResidualModel(HistGradientBoostingRegressor(
-            loss="absolute_error", learning_rate=0.03, max_iter=150, max_depth=3,
-            min_samples_leaf=40, random_state=RANDOM_STATE), "delta")
+        # Deployed selected model: fitted on every labelled example, so it has seen the most recent prices.
+        learned = new_selected_model()
         X = make_matrix(examples, NUMERIC, CATEGORICAL)
         learned.fit(X, examples["target_price"])
 
-        # Split-conformal 80 % interval for the persistence forecast (Phase 3b notebook).
+        # Split-conformal 80 % interval around the selected model's forecast (Phase 3b notebook).
+        # The calibration errors must be out-of-sample, so they come from models that never saw those rows:
+        # validation is predicted by a model fitted on train, test by a model fitted on train + validation.
         # Evidence: calibrated on validation, scored on test. Deployed: the same procedure rolled
         # forward, calibrated on everything after the training period (validation + test).
         split, _ = apply_training_eligibility(chronological_split(examples), minimum_pairs=20)
+        trainval = pd.concat([split.train, split.validation], ignore_index=True)
+        pred_val = _fit_predict(split.train, split.validation)
+        pred_test = _fit_predict(trainval, split.test)
         # Move-aware calibration: Phase 3c found one radius per crop/horizon under-covers right after a reported
         # price move (72 %) and over-covers otherwise (89 %), so the radius is widened where a move happened.
-        val = split.validation.assign(pred=split.validation["price"], moved=lambda d: moved_flag(d["previous_relative_change"]))
-        test = split.test.assign(pred=split.test["price"], moved=lambda d: moved_flag(d["previous_relative_change"]))
+        val = split.validation.assign(pred=pred_val, moved=lambda d: moved_flag(d["previous_relative_change"]))
+        test = split.test.assign(pred=pred_test, moved=lambda d: moved_flag(d["previous_relative_change"]))
         groups = ("product", "horizon", "moved")
         evidence = relative_interval_report(test, "pred", move_aware_radii(val, "pred", INTERVAL_LEVEL), groups).iloc[-1]
         radius = move_aware_radii(pd.concat([val, test]), "pred", INTERVAL_LEVEL)
@@ -174,7 +198,8 @@ class Advisor:
             "n_test_examples": int(len(test)),
             "interval": {
                 "level": INTERVAL_LEVEL,
-                "method": "split conformal on |log(actual/forecast)| per crop and horizon, widened after a recent price move",
+                "method": ("split conformal on out-of-sample |log(actual/forecast)| of the selected model, "
+                           "per crop and horizon, widened after a recent price move"),
                 "evidence_test_coverage": round(float(evidence["coverage"]), 4),
                 "calibration_rows": int(len(val) + len(test)),
                 "radius_pct": {"|".join(map(str, k)): round(float(100 * (np.exp(v) - 1)), 2) for k, v in sorted(radius.items())},
@@ -221,9 +246,10 @@ class Advisor:
             a = DEFAULT_ASSUMPTIONS.get(crop, StorageAssumption(0.01, 2.0))
             crops.append({"name": crop, "markets": markets,
                           "default_daily_loss_rate": a.daily_loss_rate,
-                          "default_daily_cost_per_kg": a.daily_cost_per_kg})
+                          "default_daily_cost_per_kg": a.daily_cost_per_kg,
+                          "condition_stages": stages_for(crop)})
         return {"data_through": self.data_through, "crops": crops, "horizons": list(HORIZONS),
-                "selected_model": SELECTED_MODEL, "learned_model": LEARNED_MODEL,
+                "selected_model": SELECTED_MODEL, "baseline_model": BASELINE_MODEL, "learned_model": LEARNED_MODEL,
                 "source": "TangaBid / Esoko Rwanda farmgate prices (RWF/kg)"}
 
     def history(self, crop: str, market_id: str, days: int = 90) -> list[dict]:
@@ -234,12 +260,17 @@ class Advisor:
 
     def advise(self, crop: str, market_id: str, quantity_kg: float = 100.0, price_today: float | None = None,
                daily_loss_rate: float | None = None, daily_cost_per_kg: float | None = None,
-               model: str = "selected", margin_per_kg: float = 0.0, today: date | None = None) -> dict:
+               model: str = "selected", margin_per_kg: float = 0.0, today: date | None = None,
+               ripeness: str | None = None, storage_temp_c: float | None = None,
+               storage_humidity_pct: float | None = None) -> dict:
         self._check(crop, market_id)
         latest = self.latest.loc[(crop, market_id)]
         default = DEFAULT_ASSUMPTIONS.get(crop, StorageAssumption(0.01, 2.0))
-        a = StorageAssumption(default.daily_loss_rate if daily_loss_rate is None else daily_loss_rate,
-                              default.daily_cost_per_kg if daily_cost_per_kg is None else daily_cost_per_kg)
+        base_loss = default.daily_loss_rate if daily_loss_rate is None else daily_loss_rate
+        # Optional crop condition (photo stage, temperature, humidity) scales the loss rate; see condition.py.
+        loss, loss_factors = adjusted_loss_rate(crop, base_loss, daily_loss_rate is not None, ripeness,
+                                                storage_temp_c, storage_humidity_pct)
+        a = StorageAssumption(loss, default.daily_cost_per_kg if daily_cost_per_kg is None else daily_cost_per_kg)
 
         observed = float(latest["price"])
         price = observed if price_today is None else float(price_today)
@@ -251,11 +282,12 @@ class Advisor:
 
         frame = pd.DataFrame([{**row.to_dict(), "product": crop, "horizon": h} for h in HORIZONS])
         learned_pred = self.learned.predict(make_matrix(frame, NUMERIC, CATEGORICAL, self.learned_columns))
+        use_baseline = model == "baseline"  # "selected" and the older alias "learned" both mean the trained model
 
         options = [{"horizon": 0, "label": "Sell today", "forecast_price": price, "net_per_kg": price,
                     "total_rwf": price * quantity_kg, "gain_vs_now_rwf": 0.0}]
         for h, lp in zip(HORIZONS, learned_pred):
-            forecast = price if model == "selected" else float(lp)
+            forecast = price if use_baseline else float(lp)
             net = float(net_revenue_if_wait(forecast, h, a))
             q = self.interval_radius[(crop, h, str(moved_flag(pd.Series([row["previous_relative_change"]]))[0]))]
             breakeven = (price + a.daily_cost_per_kg * h) / max(1 - a.daily_loss_rate * h, 1e-9)
@@ -264,7 +296,7 @@ class Advisor:
                 "horizon": h, "label": f"Wait {h} day{'s' if h > 1 else ''}",
                 "forecast_price": forecast, "forecast_low": forecast * float(np.exp(-q)), "forecast_high": forecast * float(np.exp(q)),
                 "interval_level": INTERVAL_LEVEL,
-                "selected_forecast": price, "learned_forecast": float(lp),
+                "selected_forecast": float(lp), "baseline_forecast": price, "learned_forecast": float(lp),
                 "net_per_kg": net, "total_rwf": net * quantity_kg, "gain_vs_now_rwf": (net - price) * quantity_kg,
                 "breakeven_price": breakeven, "chance_wait_pays_pct": chance, "history_cases": n,
             })
@@ -285,6 +317,10 @@ class Advisor:
 
         age = (pd.Timestamp(self.data_through) - latest["observed_date"]).days
         warnings = self._warnings(crop, market_id, latest, row, observed, price, price_today is not None, today)
+        if crop == "Tomato" and storage_temp_c is not None and storage_temp_c < CHILLING_TEMP_C:
+            warnings.append({"code": "CHILLING_RISK", "message": (
+                f"Tomatoes stored below {CHILLING_TEMP_C:.0f} °C can suffer chilling damage: they may not ripen "
+                f"properly and can rot quickly once taken out. Colder storage is not counted as slowing losses.")})
         return {
             "crop": crop, "market_id": market_id, "location": latest["location"], "region": str(latest["region"]).title(),
             "quantity_kg": quantity_kg, "price_today": price,
@@ -293,8 +329,11 @@ class Advisor:
             "observation_age_days": int(age), "data_through": self.data_through,
             "recommendation": "WAIT" if wait else "SELL_NOW", "best_horizon": best["horizon"] if wait else 0,
             "headline": headline, "reason": reason, "options": options,
-            "assumptions": {"daily_loss_rate": a.daily_loss_rate, "daily_cost_per_kg": a.daily_cost_per_kg},
-            "model_used": SELECTED_MODEL if model == "selected" else LEARNED_MODEL,
+            "assumptions": {"daily_loss_rate": a.daily_loss_rate, "daily_cost_per_kg": a.daily_cost_per_kg,
+                            "base_daily_loss_rate": base_loss,
+                            "loss_rate_source": "entered" if daily_loss_rate is not None else "default",
+                            "loss_rate_factors": loss_factors},
+            "model_used": BASELINE_MODEL if use_baseline else SELECTED_MODEL,
             "warnings": warnings,
         }
 

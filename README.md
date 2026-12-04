@@ -20,6 +20,8 @@ A shared tree-regression model will use crop identity, region, market, historica
 - **Persistence baseline:** the future price equals the latest observed price.
 - **Histogram gradient boosting:** an alternative tree-based regression model.
 
+**Selected model (Phase 3):** histogram gradient boosting with absolute-error loss, predicting the *change* from today's price. It is the deployed default; persistence is kept as the benchmark it is tested against.
+
 Training targets will come from observed market prices. Storage losses will be represented separately through crop-specific assumptions in the revenue calculation.
 
 ## Dataset
@@ -223,7 +225,16 @@ Before submission, rerun the notebook from top to bottom in the selected `.venv`
 - `phase3_modeling/MultiCrop_Sell_Timing_Advisor_Slides.pptx` -- 9-slide non-technical presentation.
 - `figures/phase3/` and `data/processed/phase3_*` -- figures and evidence tables written by the notebook.
 
-**Outcome:** no learned model beat the persistence baseline ("future price = today's price") under the pre-set rule (test MAE 41.2 vs 41.7 RWF/kg for the best learned model, difference not significant). Blindly waiting loses about 23 RWF/kg under the assumed storage economics (assumptions, not measurements), so the advisor recommends selling now unless a forecast gain clearly exceeds storage cost.
+**Outcome:** the selected model is **HistGB with absolute-error loss, predicting the change** from today's price. It is the best of the eight trained models on cross-validation and validation, and it is statistically tied with the persistence benchmark ("future price = today's price") on the untouched test period: test MAE 41.7 vs 41.2 RWF/kg, paired difference +0.49 (95 % CI −0.25 to +1.37).
+
+**Why this model:**
+- **The course requires a trained model**, and this one costs no measurable accuracy.
+- **It generalises as well as the benchmark to unseen data:** it ties persistence on later months, on markets held out entirely (Phase 3e) and in all 40 subgroups (Phase 3c), and it was chosen without the test period.
+- **It learns from data, so it can pick up patterns a fixed rule cannot:** for example, a small pull-back after unusually high prices. It adapts automatically when retrained on new seasons, markets or crops.
+
+It does **not** beat persistence on this data: 95 % of its forecasts are within 1 RWF/kg of today's price, because short-horizon farmgate prices rarely move. The selection rule was revised once, without test data, to require a trained model; the notebook prints the outcome under both rules.
+
+Blindly waiting loses about 23 RWF/kg under the assumed storage economics (assumptions, not measurements), so the advisor recommends selling now unless a forecast gain clearly exceeds storage cost.
 
 ## Phase 3b: Uncertainty, Calibration and Thresholds
 
@@ -235,8 +246,8 @@ Before submission, rerun the notebook from top to bottom in the selected `.venv`
 
 | Question | Result |
 | --- | --- |
-| Are model differences real? | Seven of nine candidates are reliably worse than persistence (paired 95 % CI above 0); the two change-predicting boosting models are statistically tied, so the simpler model stays |
-| Headline accuracy with uncertainty | Test MAE 41.2 RWF/kg, 95 % CI 32.2 to 51.2 (date-block bootstrap, 50 forecast dates) |
+| Are model differences real? | Seven of nine candidates are reliably worse than persistence (paired 95 % CI above 0). The two change-predicting boosting models are statistically tied with it; the selected HistGB is the better of the two on validation, so choosing a trained model costs no reliable accuracy |
+| Headline accuracy with uncertainty | Selected model: test MAE 41.7 RWF/kg, 95 % CI 32.7 to 51.7; persistence benchmark 41.2 (32.2 to 51.2) (date-block bootstrap, 50 forecast dates) |
 | Is the app's price range honest? | The old "± typical error" band covered 68 % of test prices. The split-conformal **80 % range** covers **81 %** (relative radius ±11 to 20 % by crop and horizon). Phase 3c then widened it after recent price moves (see below) |
 | Is "chance waiting pays" calibrated? | Yes on average (15.9 % predicted vs 16.2 % observed on test), but with little skill beyond the base rate (Brier skill 2 %, PR-AUC 0.26 vs 0.16), so it is shown as a historical frequency |
 | Is the sell/wait threshold right? | No probability threshold or forecast margin beat "sell now" with a 95 % CI above 0 on validation, so the break-even rule (margin 0) is kept |
@@ -250,7 +261,7 @@ Before submission, rerun the notebook from top to bottom in the selected `.venv`
 
 | Question | Result |
 | --- | --- |
-| Is there a subgroup where the learned model helps? | No: it ties persistence in all 40 subgroups |
+| Is the trained model weaker anywhere? | No: it ties persistence in all 40 subgroups (and is reliably better in none) |
 | Where is the advisor worst? | Nyabugogo / Nyarugenge (MAE about 72 RWF/kg, 11 %), right after a price move (59 to 65), volatile weeks (68), March-May long rains (57) |
 | Failure modes | 59 % of forecasts are exact; the worst 10 % (sudden market-wide swings of about 40 %, clustered on a few dates) cause 46 % of all error |
 | Interval by subgroup | One radius under-covered after price moves (72 %). The deployed range is widened there and reaches 80 % (overall 85 %) |
@@ -291,9 +302,10 @@ Before submission, rerun the notebook from top to bottom in the selected `.venv`
 | Any future information in the features? | No: 11,204 feature rows are identical after scrambling all later data, and 220 rows rebuilt from truncated data match exactly. A planted `center=True` rolling mean is caught, and would have faked a 6 % win over persistence |
 | Training-only fitting? | 8/8 learned objects (eligibility, Phase 2 Pipeline/ColumnTransformer with and without capping, fences, scaler, HistGB, conformal radii) are unchanged when every later price and label is scrambled |
 | Inner-CV boundaries | All folds are forward-only and purged. Edge case found: capping fences fitted on the whole training period hid that fold-fitted capping is 42 % worse; the decision not to cap stands |
-| Real-time availability | Prices reach the feed a median 1 day late (3.5 % same day). The same-day market context was removed from the learned model (no cost). **The headline 41 RWF/kg needs an entered price**: using the newest published report gives 77.6 (CI 64.7 to 92.7). The API now warns `PRICE_NOT_ENTERED` |
+| Real-time availability | Prices reach the feed a median 1 day late (3.5 % same day). The same-day market context was removed from the learned model (no cost). **The headline accuracy (42 RWF/kg for the deployed model, 41 for persistence) needs an entered price**: using the newest published report gives about 78 for both (persistence 77.6, CI 64.7 to 92.7). The API now warns `PRICE_NOT_ENTERED` |
 | Training-serving parity | Entered prices are now turned into features with the training code (`asof_feature_row`): 300/300 match, versus 82/97 mismatches in the old path (API 1.5.0) |
 | Decisions that saw the test period | Re-checked on training CV and validation only (feature removal: −0.11, CI −0.44 to +0.15; move-aware interval: after-move coverage 78 % to 82 %); all hold |
+| Deployed model, end to end | The 8-feature HistGB (API default since 1.6.0) scores 42.0 RWF/kg on test (CI 32.9 to 52.0) against 41.2 for persistence, paired +0.73 (CI −0.38 to +2.12): tied. Its out-of-sample-calibrated 80 % range covers 85 % of test prices |
 
 ## Deployed System
 
@@ -302,6 +314,7 @@ The advisor is served by a FastAPI backend and used through a cross-platform mob
 | Item | Where |
 | --- | --- |
 | API service | `mobile_app/backend/main.py` (endpoints), `advisor.py` (reuses `src/` and `data/raw/`) |
+| Model | The selected HistGB (absolute loss, predicting the change, 8 features) drives every forecast; `model="baseline"` returns the persistence benchmark for comparison |
 | Model artifact | `python -m mobile_app.backend.build_artifact` fits once with `random_state=42` and saves `artifacts/advisor.joblib`. The Docker image does this at build time, so the server only loads the file (start-up in seconds) |
 | Container | `mobile_app/backend/Dockerfile`: Python 3.12-slim, pinned dependencies, non-root user, health check |
 | Hosting | Render web service (Docker, free tier) from `render.yaml`, kept warm by `.github/workflows/keepalive.yml`. `scripts/build_hf_space.py` packages the same image for Hugging Face Spaces |

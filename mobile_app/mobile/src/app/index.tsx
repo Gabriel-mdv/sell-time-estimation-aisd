@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { DecisionCard, OptionsTable, ProvenanceNote, WarningsCard } from '@/components/AdviceResult';
+import { CropConditionPicker } from '@/components/CropCondition';
 import { PriceChart } from '@/components/PriceChart';
 import { Button, Card, Chip, Field, Notice, SectionTitle } from '@/components/ui';
 import { Advice, api, Meta, PricePoint } from '@/lib/api';
@@ -24,6 +25,9 @@ export default function AdvisorScreen() {
   const [search, setSearch] = useState('');
   const [quantity, setQuantity] = useState(settings.lastQuantity ?? '100');
   const [priceToday, setPriceToday] = useState('');
+  const [ripeness, setRipeness] = useState<string | undefined>();
+  const [storageTemp, setStorageTemp] = useState('');
+  const [storageHumidity, setStorageHumidity] = useState('');
 
   const [history, setHistory] = useState<PricePoint[]>([]);
   const [advice, setAdvice] = useState<Advice | null>(null);
@@ -69,6 +73,9 @@ export default function AdvisorScreen() {
     if (cropInfo && marketId && !cropInfo.markets.some((m) => m.id === marketId)) setMarketId(undefined);
   }, [cropInfo, marketId]);
 
+  // Condition stages differ per crop (tomatoes ripen, carrots lose freshness).
+  useEffect(() => setRipeness(undefined), [crop]);
+
   useEffect(() => {
     setAdvice(null);
     setHistory([]);
@@ -80,9 +87,15 @@ export default function AdvisorScreen() {
   const price = parseNum(priceToday);
   const qtyInvalid = qty === undefined || qty <= 0;
   const priceInvalid = priceToday.trim() !== '' && (price === undefined || price <= 0);
+  const temp = parseNum(storageTemp);
+  const humidity = parseNum(storageHumidity);
+  const tempInvalid = storageTemp.trim() !== '' && (temp === undefined || temp < -5 || temp > 50);
+  const humidityInvalid = storageHumidity.trim() !== '' && (humidity === undefined || humidity < 0 || humidity > 100);
+  const stages = cropInfo?.condition_stages ?? [];
+  const formInvalid = qtyInvalid || priceInvalid || tempInvalid || humidityInvalid;
 
   async function getAdvice() {
-    if (!crop || !market || qtyInvalid || priceInvalid) return;
+    if (!crop || !market || formInvalid) return;
     setLoadingAdvice(true);
     setAdviceError(null);
     const override = settings.storage[crop] ?? {};
@@ -95,6 +108,8 @@ export default function AdvisorScreen() {
         daily_loss_rate: override.lossPct !== undefined ? override.lossPct / 100 : undefined,
         daily_cost_per_kg: override.costPerKg,
         model: settings.model,
+        // Only sent to servers that offer condition stages (API 1.7+); older servers reject unknown fields.
+        ...(stages.length > 0 ? { ripeness, storage_temp_c: temp, storage_humidity_pct: humidity } : {}),
       });
       setAdvice(a);
       update({ lastCrop: crop, lastMarket: market.id, lastQuantity: quantity });
@@ -171,14 +186,35 @@ export default function AdvisorScreen() {
               </View>
               {qtyInvalid && <Text style={styles.error}>Enter a quantity above 0.</Text>}
               {priceInvalid && <Text style={styles.error}>Enter a valid price, or leave it empty to use the last report.</Text>}
-              <Text style={[styles.muted, { marginBottom: 10 }]}>Leave the price empty to use the last reported market price.</Text>
+              <Text style={styles.muted}>Leave the price empty to use the last reported market price.</Text>
+            </Card>
+
+            {crop && stages.length > 0 && (
+              <Card>
+                <SectionTitle hint="Optional: helps estimate how fast your crop will spoil">4. Condition of your crop</SectionTitle>
+                <CropConditionPicker
+                  crop={crop}
+                  stages={stages}
+                  ripeness={ripeness}
+                  onRipeness={setRipeness}
+                  temp={storageTemp}
+                  onTemp={setStorageTemp}
+                  humidity={storageHumidity}
+                  onHumidity={setStorageHumidity}
+                  tempInvalid={tempInvalid}
+                  humidityInvalid={humidityInvalid}
+                />
+              </Card>
+            )}
+
+            <View style={{ marginBottom: 14 }}>
               <Button
                 title={market ? 'Get advice' : 'Choose a market first'}
                 onPress={getAdvice}
                 loading={loadingAdvice}
-                disabled={!market || qtyInvalid || priceInvalid}
+                disabled={!market || formInvalid}
               />
-            </Card>
+            </View>
 
             {adviceError && <Notice tone="error">{adviceError}</Notice>}
 
